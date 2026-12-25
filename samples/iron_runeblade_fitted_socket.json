@@ -1,0 +1,33 @@
+{
+  "slot": "weapon_1h",
+  "bone": "RightHand",
+  "hide_submeshes": [],
+  "socket_rot_deg": [
+    0.0,
+    90.0,
+    0.0
+  ],
+  "socket_offset": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "auto_edge_rot_z_deg": 90.0,
+  "scale_applied": 1.049,
+  "raw_tris": 24936,
+  "final_tris": 5000,
+  "extents_gltf_xyz_m": [
+    0.0665,
+    1.05,
+    0.2645
+  ],
+  "grip_diameter_cm": 4.85,
+  "pbr_mode": "dark_fantasy",
+  "warnings": [
+    "Grip diameter (4.85 cm) is thicker than 4.2 cm human-hand target."
+  ],
+  "tier": "standard",
+  "fitted_glb": "D:\\tool\\blender-equip-fitter\\samples\\iron_runeblade_fitted.glb",
+  "size_kb": 5324.7,
+  "wear_test_png": "D:\\tool\\blender-equip-fitter\\samples\\iron_runeblade_fitted_wear_test.png"
+}

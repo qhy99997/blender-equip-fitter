@@ -1,0 +1,155 @@
+{
+  "mannequin": "standard_humanoid_ref.glb",
+  "source": "MPFB2 (CC0) 1.80m Warrior + 53-bone GameEngine Rig",
+  "height_m": 1.8,
+  "skeleton_profile": "GameEngine_53_GodotHumanoidCompatible",
+  "verts": 13430,
+  "tris": 26756,
+  "poses_euler_deg": {
+    "mode": "world_dir_v2",
+    "Idle": {
+      "aim_dirs": {
+        "upperarm_r": [
+          -0.28,
+          -0.14,
+          -0.95
+        ],
+        "lowerarm_r": [
+          -0.48,
+          -0.72,
+          -0.5
+        ],
+        "upperarm_l": [
+          0.3,
+          0.12,
+          -0.95
+        ],
+        "lowerarm_l": [
+          0.22,
+          -0.62,
+          -0.75
+        ],
+        "thigh_l": [
+          0.16,
+          -0.18,
+          -0.97
+        ],
+        "calf_l": [
+          0.06,
+          0.12,
+          -0.99
+        ],
+        "thigh_r": [
+          -0.16,
+          0.14,
+          -0.98
+        ],
+        "calf_r": [
+          -0.06,
+          0.2,
+          -0.98
+        ]
+      },
+      "forearm_roll_r_deg": -25.0,
+      "curl_right_fist": true,
+      "curl_left_relaxed": true
+    },
+    "Attack_Swing": {
+      "aim_dirs": {
+        "spine_02": [
+          0.06,
+          -0.06,
+          0.99
+        ],
+        "spine_03": [
+          0.08,
+          -0.08,
+          0.99
+        ],
+        "upperarm_r": [
+          -0.62,
+          -0.45,
+          0.64
+        ],
+        "lowerarm_r": [
+          -0.28,
+          -0.52,
+          0.81
+        ],
+        "upperarm_l": [
+          0.46,
+          0.18,
+          -0.87
+        ],
+        "lowerarm_l": [
+          0.34,
+          -0.55,
+          -0.76
+        ],
+        "thigh_l": [
+          0.18,
+          -0.32,
+          -0.93
+        ],
+        "calf_l": [
+          0.08,
+          0.16,
+          -0.98
+        ],
+        "thigh_r": [
+          -0.18,
+          0.24,
+          -0.95
+        ],
+        "calf_r": [
+          -0.08,
+          0.3,
+          -0.95
+        ]
+      },
+      "forearm_roll_r_deg": 155.0,
+      "curl_right_fist": true,
+      "curl_left_relaxed": true
+    }
+  },
+  "sockets": {
+    "weapon_1h": {
+      "bone": "hand_r",
+      "hide_submeshes": []
+    },
+    "weapon_2h": {
+      "bone": "hand_r",
+      "hide_submeshes": []
+    },
+    "staff": {
+      "bone": "hand_r",
+      "hide_submeshes": []
+    },
+    "shield": {
+      "bone": "lowerarm_l",
+      "hide_submeshes": []
+    },
+    "helmet_closed": {
+      "bone": "head",
+      "hide_submeshes": [
+        "Head"
+      ]
+    },
+    "helmet_open": {
+      "bone": "head",
+      "hide_submeshes": []
+    },
+    "pauldron_l": {
+      "bone": "upperarm_l",
+      "hide_submeshes": []
+    },
+    "pauldron_r": {
+      "bone": "upperarm_r",
+      "hide_submeshes": []
+    },
+    "back_prop": {
+      "bone": "spine_03",
+      "hide_submeshes": []
+    }
+  }
+}

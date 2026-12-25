@@ -1,0 +1,31 @@
+{
+  "slot": "shield",
+  "bone": "LeftLowerArm",
+  "hide_submeshes": [],
+  "socket_rot_deg": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "socket_offset": [
+    0.04,
+    -0.16,
+    -0.04
+  ],
+  "auto_edge_rot_z_deg": 0.0,
+  "scale_applied": 0.7188,
+  "raw_tris": 44984,
+  "final_tris": 4500,
+  "extents_gltf_xyz_m": [
+    0.5747,
+    0.7173,
+    0.2458
+  ],
+  "grip_diameter_cm": null,
+  "pbr_mode": "dark_fantasy",
+  "warnings": [],
+  "tier": "standard",
+  "fitted_glb": "D:\\tool\\blender-equip-fitter\\samples\\skull_shield_fitted.glb",
+  "size_kb": 13750.4,
+  "wear_test_png": "D:\\tool\\blender-equip-fitter\\samples\\skull_shield_fitted_wear_test.png"
+}

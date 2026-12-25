@@ -1,0 +1,43 @@
+{
+  "slot": "armor_suit",
+  "tier": "standard",
+  "bone": "SKELETON_SKINNED",
+  "bones_bound": 23,
+  "hide_submeshes": [
+    "Body"
+  ],
+  "scale_applied": 1.5994,
+  "raw_tris": 29970,
+  "final_tris": 14000,
+  "extents_gltf_xyz_m": [
+    1.1055,
+    1.6648,
+    0.5745
+  ],
+  "pbr_mode": "dark_fantasy",
+  "fitted_glb": "D:\\tool\\blender-equip-fitter\\samples\\heavy_plate_armor_rigged.glb",
+  "size_kb": 14746.7,
+  "split_parts": {
+    "chest": {
+      "glb": "D:\\tool\\blender-equip-fitter\\samples\\heavy_plate_armor_rigged_chest.glb",
+      "tris": 5350,
+      "size_kb": 14224.5
+    },
+    "gloves": {
+      "glb": "D:\\tool\\blender-equip-fitter\\samples\\heavy_plate_armor_rigged_gloves.glb",
+      "tris": 2586,
+      "size_kb": 14057.6
+    },
+    "legs": {
+      "glb": "D:\\tool\\blender-equip-fitter\\samples\\heavy_plate_armor_rigged_legs.glb",
+      "tris": 3735,
+      "size_kb": 14124.0
+    },
+    "boots": {
+      "glb": "D:\\tool\\blender-equip-fitter\\samples\\heavy_plate_armor_rigged_boots.glb",
+      "tris": 2421,
+      "size_kb": 14044.2
+    }
+  },
+  "warnings": []
+}

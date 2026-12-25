@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*.blend1
+tests/_tmp/
+tests/last_verify_outputs/

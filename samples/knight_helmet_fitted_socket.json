@@ -1,0 +1,34 @@
+{
+  "slot": "helmet_closed",
+  "bone": "Head",
+  "hide_submeshes": [
+    "Head",
+    "Hair"
+  ],
+  "socket_rot_deg": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "socket_offset": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "auto_edge_rot_z_deg": 0.0,
+  "scale_applied": 0.3001,
+  "raw_tris": 29970,
+  "final_tris": 5000,
+  "extents_gltf_xyz_m": [
+    0.2129,
+    0.3008,
+    0.2448
+  ],
+  "grip_diameter_cm": null,
+  "pbr_mode": "dark_fantasy",
+  "warnings": [],
+  "tier": "standard",
+  "fitted_glb": "D:\\tool\\blender-equip-fitter\\samples\\knight_helmet_fitted.glb",
+  "size_kb": 11054.5,
+  "wear_test_png": "D:\\tool\\blender-equip-fitter\\samples\\knight_helmet_fitted_wear_test.png"
+}
