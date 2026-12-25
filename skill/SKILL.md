@@ -142,3 +142,12 @@ python ...\equip_fitter.py qa-brief `
   [--criteria "<EXTRA_CRITERIA>"]
 ```
 `--wear-png` and `--socket-json` remain accepted aliases for `--image` and `--meta-json`.
+
+---
+
+## 3. Production Guardrails & Recipes
+
+- **Dense AI high-poly remeshing (>200k faces)**: Use `smooth-sculpt` (uniform volume-preserving `voxel_remesh` + regional smooth) rather than running `QuadriFlow` directly on raw 1M+ face meshes, which can stall indefinitely.
+- **Preventing bust base pinholes**: Slice wafer-thin collarbone/neck bottoms flat before voxel remeshing via `smooth-sculpt --mode head_bust --bottom-slice-frac 0.11` (keep within `0.10–0.12`). Lower slices (`<= 0.065`) leave thin rims that voxel remeshing perforates into pinholes.
+- **Watertightness checks on UV-mapped `.glb` files**: Gate on `welded_non_manifold_edges == 0` in `inspect` output. Raw `non_manifold_edges` reflects normal glTF 2.0 vertex splitting along UV seams (`2 × uv_seam_edges`).
+- **3D-lit visual QA before re-texturing or rigging**: Render smoothed sculpts and final PBR assets with `render-qa` (`object_6view` or `face_closeup` at `--res 1536` or `2048`) to verify cranial smoothness, eyelid/ear sharpness, and base closure under directional 3D lighting.
