@@ -1,11 +1,14 @@
 ---
 name: blender-equip-fitter
 description: >-
-  Use when processing 3D characters, equipment, armor, animations, or prop assets with local Blender 5.3
-  (C:\Users\12050\Documents\tools\blender-equip-fitter): non-destructive asset inspection, parametric MPFB2
-  mannequin generation (gender/race/height/dual-layer eyes), cross-rig equipment calibration & armor
-  rigging/splitting, regional feature-preserving sculpt smoothing & 2-island UV prep, Cycles high-to-low
-  cage PBR map baking, multi-preset studio QA rendering, and Godot AnimationLibrary sanitization.
+  Use when processing or auditing 3D characters, equipment, armor, hair, animations, or prop assets with local
+  Blender 5.3 (C:\Users\12050\Documents\tools\blender-equip-fitter): non-destructive asset inspection, direct
+  likeness-preserving character rigging with wrist-only 5-finger hand swap (direct-rig), non-rigid MPFB2 topology
+  wrapping (character-wrap), layered hair cards & SpringBone rigging (hair-build), parametric MPFB2 mannequin
+  generation (gender/race/height/dual-layer eyes), cross-rig equipment calibration & armor rigging/splitting,
+  regional feature-preserving sculpt smoothing & 2-island UV prep, Cycles high-to-low cage PBR map baking,
+  multi-preset studio QA rendering, Godot AnimationLibrary sanitization, dynamic skinning & mirror symmetry
+  auditing (rig-audit), and frame-by-frame animation motion-curve auditing (anim-audit).
 ---
 
 # Blender 5.3 Asset Workstation CLI Reference (`C:\Users\12050\Documents\tools\blender-equip-fitter`)
@@ -34,9 +37,41 @@ python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.p
 ## 2. Subcommands
 
 ### `inspect` — Non-Destructive Asset Inspection
-Inspect `.glb`, `.gltf`, `.fbx`, `.obj`, or `.blend` files for submeshes, verts/tris/quads/ngons, UV layers, material textures, non-manifold edges, skin weights & unweighted verts, detected `rig_profile`, anatomical landmarks, bounds (Blender Z-up & glTF Y-up), foot-sole Z, height, FK foot checks, and orphan IK bone warnings.
+Inspect `.glb`, `.gltf`, `.fbx`, `.obj`, or `.blend` files for submeshes, verts/tris/quads/ngons, UV layers, material textures, non-manifold edges (raw and welded), skin weights & unweighted verts, detected `rig_profile`, anatomical landmarks, bounds (Blender Z-up & glTF Y-up), foot-sole Z, height, FK foot checks, and orphan IK bone warnings.
 ```pwsh
 python ...\equip_fitter.py inspect --input "<ASSET_PATH>" [--json-out "<REPORT_JSON>"]
+```
+
+### `direct-rig` — Direct Likeness-Preserving Character Rigger & Wrist 5-Finger Hand Swap
+Rig high-quality textured full-body character `.glb` meshes directly onto a 53-bone Godot-compatible (`mpfb_game_engine`) humanoid skeleton while preserving the original face, hair, body geometry, and baked 2K/4K PBR textures intact:
+- Standardizes forward facing (`-Y`), grounds feet at `Z=0`, and scales uniformly to `--height` (`1.82m` male / `1.68m` female default).
+- Decimates only below the neck (`--target-tris 45000` default) via UV/seam-preserving collapse while keeping the entire head, face, eyes, and bangs at full original fidelity.
+- Traces actual 3D joint centers along tight anatomical limb tubes (shoulders, elbows, narrowest wrist creases, hips, knees, ankles, toe balls).
+- Optionally performs a seamless wrist-only 5-finger hand swap (enabled by default; disable with `--no-swap-hands`): slices fused hands cleanly at the wrist plane, aligns clean separated 5-finger hands + 15 finger bones per hand, bridges wrist loops watertight, and matches hand albedo and ORM roughness directly to the mid-forearm texture.
+- Runs hybrid Biharmonic Heat skinning against the 23 body bones (with finger bones deferred during body heat solve, skull rigidity protection, exact restored 5-finger weights, and a mesh-graph geodesic Dijkstra fallback for self-intersecting meshes).
+```pwsh
+python ...\equip_fitter.py direct-rig `
+  --input "<CHARACTER.glb>" `
+  --output "<RIGGED_HERO.glb>" `
+  [--gender male|female] `
+  [--race asian|caucasian|african|balanced] `
+  [--height <METERS>] `
+  [--target-tris 52000] `
+  [--no-swap-hands] `
+  [--save-blend "<OUT.blend>"]
+```
+
+### `character-wrap` — Non-Rigid Topology Wrapper, Dual-Layer Eyes & Bake Finalizer
+Wrap an animation-ready all-quad MPFB2 53-bone basemesh onto high-detail bald-head (`--head-source`) and/or full-body (`--body-source`) sculpts with facial landmark registration (IPD, nose, lips, ears), eyelid/oral/hand/foot protection, seated dual-layer eyes (`LeftEye`/`RightEye`), pose-matched Cycles baking, and `Head`/`Body` neck-seam harmonization.
+```pwsh
+python ...\equip_fitter.py character-wrap `
+  --head-source "<HEAD_SCULPT.glb>" `
+  --body-source "<BODY_SCULPT.glb>" `
+  --output "<WRAPPED_HERO.glb>" `
+  [--gender male|female] [--race asian|caucasian|african|balanced] [--height <METERS>] `
+  [--bake-res 2048|4096] [--bake-device auto|gpu|cpu] [--skip-bake] `
+  [--finalize-blend "<SCENE.blend>" --head-maps-dir "<DIR>" --body-maps-dir "<DIR>"] `
+  [--save-blend "<OUT.blend>"]
 ```
 
 ### `build-ref` — Parametric MPFB2 Humanoid Reference Builder
@@ -52,6 +87,19 @@ python ...\equip_fitter.py build-ref `
   [--with-eyes] `
   [--material-mode auto|studio_clay|natural_skin] `
   [--no-templates] `
+  [--save-blend "<OUT.blend>"]
+```
+
+### `hair-build` — Layered Hair Cards, Scalp Cap, 2K Strand Atlas & SpringBone Builder
+Convert a watertight 3D clay hair guide shell (`--hair-shell`) + target rigged character (`--character`) into layered volumetric V/C-arch Hair Cards, feathered `Hair_ScalpCap`, procedural 2K 5-strip PBR Hair Strand Atlas (glTF `MASK` / Godot `Alpha Hash`), and 3–5 auxiliary physics chains (`<prefix>_spring_bones.json` for Godot `SpringBoneSimulator3D`).
+```pwsh
+python ...\equip_fitter.py hair-build `
+  --hair-shell "<HAIR_SHELL.glb>" `
+  --character "<RIGGED_HERO.glb>" `
+  --output "<HAIR.glb>" `
+  [--style auto|short_layered|long_halfup] `
+  [--color "#221C19"] [--atlas-res 2048] [--scale-mult 1.03] [--alpha-threshold 0.35] `
+  [--merged-output "<HERO_WITH_HAIR.glb>"] `
   [--save-blend "<OUT.blend>"]
 ```
 
@@ -77,7 +125,7 @@ Key optional flags:
 python ...\equip_fitter.py batch --manifest "<JOBS_JSON>"
 ```
 
-### `bake` — Cycles CPU Cage High-to-Low PBR Baker
+### `bake` — Cycles GPU/CPU Cage High-to-Low PBR Baker
 Bake OpenGL tangent-space `normal`, `albedo`, `roughness`, `metallic`, and `ao` PNGs from a high-poly source onto a UV-unwrapped low-poly target, optionally binding them (with packed glTF ORM) back onto the low-poly mesh while preserving armature and skinning weights.
 ```pwsh
 python ...\equip_fitter.py bake `
@@ -85,7 +133,7 @@ python ...\equip_fitter.py bake `
   --low "<LOW_POLY>" `
   --out-dir "<MAPS_DIR>" `
   [--prefix "<NAME>"] `
-  [--res 1024|2048|4096] `
+  [--res 1024|2048|4096] [--device auto|gpu|cpu] `
   [--cage-extrusion <METERS>] [--max-ray-distance <METERS>] [--margin <PX>] [--samples <N>] `
   [--maps normal,albedo,roughness,metallic,ao] `
   [--pack-glb "<BAKED_LOW.glb>"] `
@@ -93,7 +141,7 @@ python ...\equip_fitter.py bake `
 ```
 
 ### `render-qa` — Decoupled Studio QA Renderer
-Render high-resolution multi-panel QA sheets with a multi-reflector procedural studio dome (or external `--hdri <.hdr/.exr>`) using EEVEE or Cycles CPU.
+Render high-resolution multi-panel QA sheets with a multi-reflector procedural studio dome (or external `--hdri <.hdr/.exr>`) using EEVEE or Cycles.
 ```pwsh
 python ...\equip_fitter.py render-qa `
   --input "<ASSET>" `
@@ -107,7 +155,7 @@ python ...\equip_fitter.py render-qa `
 ```
 
 ### `smooth-sculpt` — Regional Feature-Preserving Sculpt Smoother & 2-Island UV Prep
-Clean coarse `32³` voxel faceting on watertight AI high-poly sculpts (e.g. bald heads/busts) before UltraTex re-texturing or Cycles baking: slices wafer-thin pedestal bottoms flat (`--bottom-slice-frac 0.11`) and caps watertight before uniform Voxel Remesh, smooths cranium/cheeks/back while protecting eyes/nose/lips/ears via `SmoothMask`, and unwraps into a seamless 2-island UV (`head_2island`: 1 continuous head island with a single back midline seam + 1 flat bottom cap).
+Clean coarse `32³` voxel faceting on watertight high-poly sculpts (e.g. bald heads/busts) before re-texturing or Cycles baking: slices wafer-thin pedestal bottoms flat (`--bottom-slice-frac 0.11`) and caps watertight before uniform Voxel Remesh, smooths cranium/cheeks/back while protecting eyes/nose/lips/ears via `SmoothMask`, and unwraps into a seamless 2-island UV (`head_2island`: 1 continuous head island with a single back midline seam + 1 flat bottom cap).
 ```pwsh
 python ...\equip_fitter.py smooth-sculpt `
   --input "<HIGH_POLY_SCULPT>" `
@@ -132,11 +180,43 @@ python ...\equip_fitter.py anim-prep `
   [--save-blend "<OUT.blend>"]
 ```
 
+### `rig-audit` — Dynamic Skinning, Weight Hygiene, Mirror Symmetry & Regression Auditor
+Non-destructive quantitative verification for rigged `.glb`/`.fbx`/`.blend` characters and fitted `armor_suit` meshes across any supported skeleton (`RigAdapter` resolves bone names automatically):
+- `islands`: UV-seam-welded stray weight island detection plus Godot/glTF per-vertex influence hygiene (`unweighted_verts`, `max_influences_per_vert`, `verts_gt_4_influences`, `verts_gt_8_influences`).
+- `weights`: across-joint proximal bone leakage check across all major limb joints (or deep per-bone pull breakdown with `--focus-bone`), plus in-memory `--drop-weight "bone_regex[@ref_bone:start_mm[:end_mm]]"` ablation to falsify suspected bones before editing weights.
+- `mirror`: bilateral one-sided element check, rest shape gap, mirrored weight gap, and posed limb symmetry sweep.
+- `scan`: automated anatomical stress-pose sweep (`--preset auto` tests shoulder + hip presets, or `--preset shoulder|hip`, `--sweep`, `--action`) flagging thinning, thickening, whole-segment girth collapse, isolated spikes, edge stretching, unintended distant drag, and frame pops. Pass `--shots N --out-dir <DIR>` to render Workbench clay + oblique wireframe + rest hotspot contact sheets (`spots_p*.png` / `mirror_p*.png`) for independent visual QA.
+- `dump` / `diff`: save baseline poses with `--dump <base.npz>` before edits, then pass `--against <base.npz> --intend "<bone_regex>"` afterward to isolate planned vs unplanned vertex regressions.
+```pwsh
+python ...\equip_fitter.py rig-audit `
+  --input "<RIGGED_ASSET.glb>" `
+  [--checks all|islands,weights,mirror,scan,diff] `
+  [--preset auto|shoulder|hip|none] [--fast-preset] `
+  [--focus-bone "<BONE_OR_ROLE>" --expect "<REGEX>"] `
+  [--drop-weight "<BONE_REGEX[@REF_BONE:START_MM[:END_MM]]>"] `
+  [--shots 6 --out-dir "<AUDIT_DIR>"] `
+  [--dump "<BASE.npz>" | --against "<BASE.npz>" --intend "<REGEX>"]
+```
+
+### `anim-audit` — Frame-by-Frame Motion-Curve & Clip Quality Auditor
+Quantitative animation auditor supporting both full skinned rigs and skeleton-only Godot AnimationLibrary GLBs (direct output of `anim-prep`), with full Blender 5.3 Slotted Actions & NLA support:
+- Audits one `--action` or every clip in the file automatically.
+- Measures loop seam error (`loop_seam_p95_mm` / `loop_seam_max_mm` and flags `_Loop` clips with boundary pops), In-Place root drift & treadmill belt speed, stance foot slide, swing clearance & ground penetration, pelvis/head bob & double-dip, dead frozen holds, simultaneous robotic starts/stops, deform-bone joint jerk peaks, and (when skinned) bone-local skin jerk peaks.
+- Writes per-clip `motion_<clip>.png` curve charts, `motion_<clip>.csv`, and `anim_audit_report.json` when `--out-dir` is given, and compares before/after metrics via `--against <old_report.json>`.
+```pwsh
+python ...\equip_fitter.py anim-audit `
+  --input "<ANIM_LIB_OR_CHAR.glb>" `
+  [--action "<CLIP_NAME>"] `
+  [--out-dir "<AUDIT_DIR>"] `
+  [--ground-mm <MM>] [--contact-mm 12.0] `
+  [--against "<OLD_REPORT.json>"]
+```
+
 ### `qa-brief` — Independent Visual QA Prompt Generator
 ```pwsh
 python ...\equip_fitter.py qa-brief `
   --image "<QA_RENDER.png>" `
-  [--template equipment|character|animation] `
+  [--template equipment|character|animation|rig_audit] `
   [--meta-json "<SOCKET_OR_REPORT_JSON>"] `
   [--concept "<REFERENCE_IMAGE>"] `
   [--criteria "<EXTRA_CRITERIA>"]
@@ -145,9 +225,14 @@ python ...\equip_fitter.py qa-brief `
 
 ---
 
-## 3. Production Guardrails & Recipes
+## 3. Production & QA Guardrails
 
-- **Dense AI high-poly remeshing (>200k faces)**: Use `smooth-sculpt` (uniform volume-preserving `voxel_remesh` + regional smooth) rather than running `QuadriFlow` directly on raw 1M+ face meshes, which can stall indefinitely.
-- **Preventing bust base pinholes**: Slice wafer-thin collarbone/neck bottoms flat before voxel remeshing via `smooth-sculpt --mode head_bust --bottom-slice-frac 0.11` (keep within `0.10–0.12`). Lower slices (`<= 0.065`) leave thin rims that voxel remeshing perforates into pinholes.
+- **Rigging full-body characters (`direct-rig` vs `character-wrap`)**: Prefer `direct-rig` when the source mesh already has strong facial likeness and clean baked PBR textures (`--target-tris` around `48000–55000` preserves head/face fidelity while keeping body budgets lean). Use `character-wrap` when clean quad facial topology and rigged dual-layer eyes are required.
+- **Dense high-poly remeshing (>200k faces)**: Use `smooth-sculpt` (uniform volume-preserving `voxel_remesh` + regional smooth) rather than running `QuadriFlow` directly on raw 1M+ face meshes. Slice bust bases cleanly with `--bottom-slice-frac 0.11` (keep within `0.10–0.12`) to prevent thin-rim voxel pinholes.
 - **Watertightness checks on UV-mapped `.glb` files**: Gate on `welded_non_manifold_edges == 0` in `inspect` output. Raw `non_manifold_edges` reflects normal glTF 2.0 vertex splitting along UV seams (`2 × uv_seam_edges`).
-- **3D-lit visual QA before re-texturing or rigging**: Render smoothed sculpts and final PBR assets with `render-qa` (`object_6view` or `face_closeup` at `--res 1536` or `2048`) to verify cranial smoothness, eyelid/ear sharpness, and base closure under directional 3D lighting.
+- **Dynamic skinning verification (`rig-audit`)**:
+  - **Prioritize natural form over artificial surface separation**: tight joint creases naturally bring surfaces into contact; avoid hollowing volume or introducing visible gaps purely to reduce face intersection counts.
+  - **Falsify root causes before editing weights**: when a pinch, pull, or collapse appears, run `rig-audit --checks weights,scan --drop-weight "<suspected_bone>@<joint>:15"` to confirm the defect disappears when that bone's influence is removed.
+  - **Check symmetry and unintended regressions**: save a baseline with `--dump` before modifying weights, then run `--checks mirror,diff --against <base.npz> --intend "<edited_region>"` to catch bilateral drift and collateral deformation.
+  - **Fix issues at their source layer**: repair rig or skinning defects discovered during playback in the rig asset rather than masking them inside animation clips.
+- **Quantitative CLI audit + independent visual sign-off**: Use `inspect`, `rig-audit`, and `anim-audit` for deterministic numeric gating and hotspot capture, and dispatch `qa-brief` (`equipment`, `character`, `animation`, or `rig_audit`) to a fresh independent visual reviewer subagent for final visual verification.

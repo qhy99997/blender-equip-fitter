@@ -322,6 +322,33 @@ def bind_baked_maps_to_low(
     return mat
 
 
+def _configure_cycles_device(scene: bpy.types.Scene, device_mode: str) -> str:
+    """Configure Cycles CPU or GPU (OPTIX -> CUDA fallback) safely across Blender 4.2 & 5.3."""
+    scene.render.engine = "CYCLES"
+    mode = (device_mode or "auto").lower()
+    if mode in ("gpu", "auto"):
+        try:
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            for backend in ("OPTIX", "CUDA", "HIP", "METAL"):
+                try:
+                    prefs.compute_device_type = backend
+                    prefs.get_devices()
+                    gpu_devs = [d for d in prefs.devices if d.type != "CPU"]
+                    if gpu_devs:
+                        for d in prefs.devices:
+                            d.use = (d.type != "CPU")
+                        scene.cycles.device = "GPU"
+                        return f"GPU:{backend}"
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        if mode == "gpu":
+            raise RuntimeError("Requested --device gpu, but no Cycles GPU device (OPTIX/CUDA/HIP/METAL) is available.")
+    scene.cycles.device = "CPU"
+    return "CPU"
+
+
 def run_bake(
     high_path: Path,
     low_path: Path,
@@ -335,17 +362,33 @@ def run_bake(
     maps: list[str],
     pack_glb: Path | None,
     save_blend: Path | None,
+    device: str = "auto",
+    target_mesh: str | None = None,
+    cage_path: Path | None = None,
 ) -> dict[str, Any]:
     clear_scene()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     high_added = import_objects(high_path, "high")
     low_added = import_objects(low_path, "low")
+    cage_added = import_objects(cage_path, "cage") if cage_path is not None else []
 
     shapes = rig_adapter.get_bone_custom_shapes()
     high_meshes = [o for o in high_added if rig_adapter.is_scene_mesh(o, shapes)]
     low_meshes = [o for o in low_added if rig_adapter.is_scene_mesh(o, shapes)]
+    cage_meshes = [o for o in cage_added if rig_adapter.is_scene_mesh(o, shapes)]
     low_arms = [o for o in low_added if o.type == "ARMATURE"]
+    for cm in cage_meshes:
+        cm.hide_render = True
+        cm.hide_viewport = True
+
+    if target_mesh:
+        filtered = [o for o in low_meshes if o.name == target_mesh or o.name.lower() == target_mesh.lower()]
+        if not filtered:
+            raise RuntimeError(
+                f"Requested --target-mesh '{target_mesh}' not found in low-poly input. Available: {[o.name for o in low_meshes]}"
+            )
+        low_meshes = filtered
 
     if not high_meshes:
         raise RuntimeError(f"No mesh objects found in high-poly input: {high_path}")
@@ -358,10 +401,9 @@ def run_bake(
         if ensure_uv_layer(lm):
             warnings.append(f"Low-poly mesh '{lm.name}' had no UVs; auto-generated Smart UV Project.")
 
-    # Configure Blender 5.3.1 Cycles CPU Baker
+    # Configure Blender Cycles Baker (GPU OPTIX/CUDA or CPU)
     scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    active_device = _configure_cycles_device(scene, device)
     scene.cycles.use_denoising = False
     scene.cycles.samples = max(1, samples)
     scene.cycles.max_bounces = 2
@@ -382,7 +424,12 @@ def run_bake(
     bake_cfg = scene.render.bake
     bake_cfg.use_selected_to_active = True
     bake_cfg.use_cage = True
-    bake_cfg.cage_extrusion = float(cage_extrusion)
+    if cage_meshes and len(low_meshes) == 1 and len(cage_meshes[0].data.polygons) == len(low_meshes[0].data.polygons):
+        bake_cfg.cage_object = cage_meshes[0]
+        bake_cfg.cage_extrusion = 0.0
+    else:
+        bake_cfg.cage_object = None
+        bake_cfg.cage_extrusion = float(cage_extrusion)
     bake_cfg.max_ray_distance = float(max_ray_distance)
     bake_cfg.margin = int(margin)
     bake_cfg.use_clear = True
@@ -482,6 +529,8 @@ def run_bake(
         "ok": True,
         "high": str(high_path),
         "low": str(low_path),
+        "device_used": active_device,
+        "target_meshes": [o.name for o in low_meshes],
         "res": res,
         "cage_extrusion": cage_extrusion,
         "maps": {k: str(v) for k, v in baked_paths.items()},
@@ -495,7 +544,7 @@ def run_bake(
 
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser(description="Blender 5.3.1 Cycles CPU high-to-low cage map baker")
+    parser = argparse.ArgumentParser(description="Blender Cycles high-to-low cage map baker (GPU/CPU)")
     parser.add_argument("--high", required=True, help="High-poly source mesh (.glb/.fbx/.obj/.blend)")
     parser.add_argument("--low", required=True, help="Low-poly UV-unwrapped target mesh (.glb/.fbx/.obj/.blend)")
     parser.add_argument("--out-dir", required=True, help="Directory for output baked PNG maps")
@@ -504,8 +553,11 @@ def main() -> None:
     parser.add_argument("--cage-extrusion", type=float, default=0.03, help="Cage extrusion distance in meters")
     parser.add_argument("--max-ray-distance", type=float, default=0.0, help="Max ray distance in meters (0 = unlimited)")
     parser.add_argument("--margin", type=int, default=16, help="UV island dilation margin in pixels")
-    parser.add_argument("--samples", type=int, default=16, help="Cycles CPU bake samples")
+    parser.add_argument("--samples", type=int, default=16, help="Cycles bake samples")
     parser.add_argument("--maps", default="normal,albedo,roughness,metallic,ao", help="Comma-separated maps to bake")
+    parser.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto", help="Cycles bake device (default auto)")
+    parser.add_argument("--target-mesh", help="Optional single low-poly submesh name to bake (e.g. Head or Body)")
+    parser.add_argument("--cage-object", help="Optional custom extruded bake cage mesh (.glb/.blend) matching low-poly topology")
     parser.add_argument("--pack-glb", help="Optional output .glb with baked maps bound onto low-poly mesh (preserves skinning)")
     parser.add_argument("--save-blend", help="Optional .blend path to save baking scene")
     args = parser.parse_args(argv)
@@ -533,6 +585,9 @@ def main() -> None:
         maps=req_maps,
         pack_glb=Path(args.pack_glb).resolve() if args.pack_glb else None,
         save_blend=Path(args.save_blend).resolve() if args.save_blend else None,
+        device=args.device,
+        target_mesh=args.target_mesh,
+        cage_path=Path(args.cage_object).resolve() if args.cage_object else None,
     )
     print("BAKE_RESULT_JSON:" + json.dumps(res))
 

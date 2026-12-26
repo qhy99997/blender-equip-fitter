@@ -1,8 +1,8 @@
-# Blender 5.3 Equipment Fitter & Character Wear-Test Service (`C:\Users\12050\Documents\tools\blender-equip-fitter`)
+# Blender 5.3 Asset Workstation CLI (`C:\Users\12050\Documents\tools\blender-equip-fitter`)
 
-Standalone, AI-Agent-native Blender 5.3 headless pipeline for turning raw AI-generated 3D `.glb` assets (e.g. from `C:\Users\12050\Documents\tools\colab-comfy3d`) into **game-ready, socket-aligned, decimated, PBR-calibrated equipment** and validating real **multi-pose character wearability** before engine import.
+Standalone, headless Blender 5.3 asset workstation pipeline for turning raw 3D `.glb`/`.fbx`/`.obj` character, equipment, armor, and animation assets into **game-ready, rigged, socket-aligned, PBR-calibrated `.glb` assets** with reproducible studio QA renders.
 
-Completely decoupled from any game workspace so any project (Godot 4.8+, Unity, Unreal) can consume its standardized `.glb` + `_socket.json` outputs.
+Completely decoupled from any game workspace so Godot 4.8+, Unity, and Unreal projects can consume standardized `.glb`, `_socket.json`, and `.blend` handoff outputs.
 
 ---
 
@@ -10,26 +10,46 @@ Completely decoupled from any game workspace so any project (Godot 4.8+, Unity, 
 
 ```text
 C:\Users\12050\Documents\tools\blender-equip-fitter\
-├── README.md                          # Architecture, slot defaults, tuning knobs, Godot assembly guide
+├── README.md                          # Architecture, subcommands, slot defaults, and rigging guide
+├── THIRD_PARTY_LICENSES.md            # Attribution for MIT-licensed audit algorithms
+├── plugin.json                        # Antigravity plugin manifest
+├── skills\blender-equip-fitter\
+│   └── SKILL.md                       # Antigravity plugin skill reference
 ├── skill\
-│   └── SKILL.md                       # Canonical AI Agent skill (synced into global plugin at C:\Users\<user>\.gemini\config\plugins\blender-equip-fitter\skills\blender-equip-fitter\SKILL.md)
+│   └── SKILL.md                       # Canonical skill mirror
 ├── assets\
-│   ├── standard_humanoid_ref.glb      # 1.80m MPFB2 (CC0) anatomically sculpted 5-finger warrior + 53-bone GameEngine rig (separable Head/Body)
-│   ├── mannequin_spec.json            # World-space directional Idle & Attack_Swing poses (curled fist grip) + socket/hide-submesh mapping
-│   ├── armor_light_template.glb       # Anatomically molded, pre-rigged UV-unwrapped light armor shell (ready for UltraTex --tier skin)
-│   ├── armor_medium_template.glb      # Anatomically molded, pre-rigged UV-unwrapped medium armor shell
-│   └── armor_heavy_template.glb       # Anatomically molded, pre-rigged UV-unwrapped heavy plate armor shell
+│   ├── standard_humanoid_ref.glb      # 1.80m MPFB2 (CC0) humanoid reference + 53-bone GameEngine rig
+│   ├── mannequin_spec.json            # Directional Idle & Attack_Swing pose + socket/hide-submesh spec
+│   └── armor_{light,medium,heavy}_template.glb
 ├── blender\
-│   ├── build_reference_mannequin.py   # Deterministic Blender 5.3 generator for mannequin + 3 rigged UV armor templates
-│   └── fit_equipment.py               # Headless calibration, auto grip detection, decimation, pixel-level PBR tuning & EEVEE 4-panel wear-test
+│   ├── rig_adapter.py                 # Cross-skeleton RigAdapter (Godot, MPFB2, CC4/CC5, UE, Mixamo, Rigify)
+│   ├── audit_common.py                # Shared asset loading, Slotted Actions, UV-seam Topology & PNG plotting
+│   ├── inspect_asset.py               # Non-destructive mesh/rig/UV/material/manifold/FK inspector
+│   ├── direct_rig.py                  # Direct likeness-preserving character rigger + wrist 5-finger hand swap
+│   ├── character_wrap.py              # Non-rigid facial/body topology wrapper, dual-layer eyes & bake finalizer
+│   ├── build_reference_mannequin.py   # Parametric MPFB2 humanoid & dual-layer eye generator
+│   ├── hair_build.py                  # Layered V-arch Hair Cards, Scalp Cap, 2K Strand Atlas & SpringBone builder
+│   ├── fit_equipment.py               # Cross-rig equipment calibration, armor rigging/splitting & wear-test
+│   ├── smooth_sculpt.py               # Regional feature-preserving voxel sculpt smoother & 2-island UV prep
+│   ├── bake_maps.py                   # Cycles high-to-low cage PBR map baker (CPU/GPU)
+│   ├── render_qa.py                   # Multi-preset studio QA renderer (EEVEE / Cycles)
+│   ├── anim_prep.py                   # Godot AnimationLibrary In-Place & FK sanitizer
+│   ├── rig_audit.py                   # Dynamic skinning, weight island, across-joint, mirror & regression auditor
+│   └── anim_audit.py                  # Frame-by-frame motion-curve auditor (foot slide, loop seam, joint/skin jerk)
 ├── client\
-│   └── equip_fitter.py                # Zero-dependency Python 3.12 CLI: build-ref | fit | batch | qa-brief
-└── samples\                           # Verified fitted 5,000-tri sword .glb, _socket.json & 4-panel wear-test render
+│   └── equip_fitter.py                # Unified CLI (13 subcommands + params + qa-brief)
+├── tests\
+│   └── test_blender_tools.py          # End-to-end headless Blender 5.3 integration test suite
+└── samples\                           # Verified sample fitted assets and QA sheets
 ```
 
 ---
 
-## 2. Two-Track Character Assembly Model
+## 2. Character & Equipment Assembly Tracks
+
+0. **Direct Playable Character Rigging (`direct-rig`)**:
+   - Rigs high-detail textured AI full-body characters directly onto a 53-bone Godot-compatible (`mpfb_game_engine`) humanoid skeleton while preserving the original face, hair, body proportions, and 2K/4K baked PBR maps.
+   - Protects the entire head/face/bangs region above the neck during UV-preserving body decimation, traces exact limb joints along tight anatomical tubes, swaps fused hands at the wrist crease for clean separated 5-finger hands with matched forearm skin albedo and ORM roughness, and computes hybrid Biharmonic Heat skinning with exact restored 5-finger weights.
 
 1. **Rigid Socket Equipment** (`weapon_1h`, `weapon_2h`, `staff`, `shield`, `helmet_closed`, `helmet_open`, `pauldron_l`, `pauldron_pair`, `back_prop`):
    - Processed by `equip_fitter.py fit` so origin `(0, 0, 0)` sits directly on the exact bone contact point (palm grip center, forearm strap center, head socket, or acromion) with Y-up glTF 2.0 orientation.
@@ -99,4 +119,13 @@ python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.p
 
 # 3. Rebuild reference mannequin & 3 rigged UV armor templates (only if customized)
 python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py build-ref
+
+# 4. Run dynamic skinning, weight hygiene, mirror & stress-pose audit with hotspot sheets
+python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py rig-audit `
+  --input C:\Users\12050\Documents\tools\blender-equip-fitter\assets\standard_humanoid_ref.glb `
+  --checks all --shots 4 --out-dir C:\Users\12050\Documents\tools\blender-equip-fitter\samples\rig_audit_out
+
+# 5. Audit motion curves, foot slide, loop seam & joint jerk on an AnimationLibrary GLB
+python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py anim-audit `
+  --input <ANIM_LIBRARY.glb> --out-dir <MOTION_AUDIT_DIR>
 ```

@@ -229,10 +229,10 @@ def _generate_procedural_iris_texture(race: str, res: int = 512) -> bpy.types.Im
     theta = (1.0 - vv) * math.pi  # 0 at pupil center, pi at back of eyeball
     phi = uu * 2.0 * math.pi
 
-    # Anatomical human eyeball ratios (iris covers ~26deg half-angle, pupil ~11deg half-angle)
-    pupil_r = 0.195  # rad (~11 deg)
-    iris_r = 0.455   # rad (~26 deg)
-    limbus_r = 0.505 # rad (~29 deg)
+    # Anatomical human eyeball ratios (natural ~11.8mm iris on a slightly fuller sclera sphere that seals both canthi)
+    pupil_r = 0.180  # rad (~10.3 deg)
+    iris_r = 0.420   # rad (~24.1 deg)
+    limbus_r = 0.468 # rad (~26.8 deg)
 
     # Base sclera (warm natural off-white, slightly pinkish toward posterior)
     r_ch = np.full((res, res), 0.80, dtype=np.float32)
@@ -384,9 +384,12 @@ def build_dual_layer_eyes(
         mat_cornea.surface_render_method = "BLENDED"
 
     # 3. Create inner & outer spheres for each eye, then join cleanly into `Eyes`
+    # Realistic anatomical sclera radius (~13.6mm at 1.75m height; fills MPFB2 medial/lateral canthi cleanly without socket voids)
+    max_eye_r = 0.0138 * (height_m / 1.75)
     eye_parts: list[bpy.types.Object] = []
     for bone_name, side_key in (("LeftEye", "left"), ("RightEye", "right")):
-        center, radius = eye_sockets[side_key]
+        center, raw_radius = eye_sockets[side_key]
+        radius = min(float(raw_radius), max_eye_r)
         r_inner = radius * 0.965
         r_outer = radius * 1.010
 
@@ -463,15 +466,75 @@ def assign_mannequin_materials(
         poly.material_index = 1 if is_head else 0
 
 
-def _compute_head_polygon_mask(rig: bpy.types.Object, human: bpy.types.Object) -> list[bool]:
+def _compute_head_polygon_mask(
+    rig: bpy.types.Object,
+    human: bpy.types.Object,
+    include_neck: bool = False,
+) -> list[bool]:
     """
     Dynamic bone-weight & neck-landmark head classifier (works for any height/gender/race,
-    zero hardcoded Z=1.585 thresholds!).
+    zero hardcoded Z thresholds!).
+
+    When `include_neck=True` (used by `character-wrap`), cuts cleanly along a smooth collar ring
+    at the base of the neck (`neck_01` head) and keeps a single connected upper component so the
+    entire face, chin, jawline, and neck live seamlessly on the dedicated 4K `Head` submesh.
     """
     head_bone = rig_adapter.resolve_bone(rig, "Head")
     neck_bone = rig_adapter.resolve_bone(rig, "Neck")
     head_pos = rig_adapter.get_bone_world_pos(rig, "Head")
     neck_pos = rig_adapter.get_bone_world_pos(rig, "Neck")
+
+    if include_neck and neck_pos is not None:
+        # Clean PURE horizontal cut along the cylindrical lower-mid neck (above diagonal clavicle quads -> ZERO zigzag sawtooth!)
+        base_z = float(neck_pos.z) + 0.026
+        raw_mask = [bool(poly.center.z >= base_z) for poly in human.data.polygons]
+        # Enforce clean smooth single ring & single connected Head component (eliminates zigzag teeth & isolated islands!)
+        import bmesh
+        from collections import deque
+        bm = bmesh.new()
+        bm.from_mesh(human.data)
+        bm.faces.ensure_lookup_table()
+        # Smooth any single-triangle sawtooth teeth along the neck collar cut via 3-pass edge majority vote
+        for _ in range(3):
+            nxt = list(raw_mask)
+            for f in bm.faces:
+                nbrs = [nf.index for e in f.edges for nf in e.link_faces if nf.index != f.index]
+                if len(nbrs) >= 3:
+                    h_votes = sum(1 for ni in nbrs if raw_mask[ni])
+                    if h_votes >= len(nbrs) - 1:
+                        nxt[f.index] = True
+                    elif h_votes <= 1:
+                        nxt[f.index] = False
+            raw_mask = nxt
+        # Seed from highest-Z vertex (crown)
+        crown_fi = max(range(len(bm.faces)), key=lambda i: bm.faces[i].calc_center_median().z)
+        keep_head: set[int] = set()
+        q = deque([crown_fi])
+        keep_head.add(crown_fi)
+        while q:
+            fi = q.popleft()
+            for e in bm.faces[fi].edges:
+                for nf in e.link_faces:
+                    ni = nf.index
+                    if ni not in keep_head and raw_mask[ni]:
+                        keep_head.add(ni)
+                        q.append(ni)
+        # Also absorb any tiny non-head holes completely enclosed inside keep_head
+        body_seed = min(range(len(bm.faces)), key=lambda i: bm.faces[i].calc_center_median().z)
+        keep_body: set[int] = set()
+        qb = deque([body_seed])
+        keep_body.add(body_seed)
+        while qb:
+            fi = qb.popleft()
+            for e in bm.faces[fi].edges:
+                for nf in e.link_faces:
+                    ni = nf.index
+                    if ni not in keep_body and ni not in keep_head:
+                        keep_body.add(ni)
+                        qb.append(ni)
+        final_mask = [i not in keep_body for i in range(len(bm.faces))]
+        bm.free()
+        return final_mask
 
     if head_pos is not None and neck_pos is not None:
         neck_mid_z = (neck_pos.z + head_pos.z) * 0.5
@@ -514,10 +577,14 @@ def _compute_head_polygon_mask(rig: bpy.types.Object, human: bpy.types.Object) -
     return mask
 
 
-def split_head_submesh(rig: bpy.types.Object, human: bpy.types.Object) -> tuple[bpy.types.Object, bpy.types.Object]:
+def split_head_submesh(
+    rig: bpy.types.Object,
+    human: bpy.types.Object,
+    include_neck: bool = False,
+) -> tuple[bpy.types.Object, bpy.types.Object]:
     """Separate the Head region into its own rigged submesh (`Head`) dynamically via bone weights & neck landmark."""
     human.name = "Body"
-    head_mask = _compute_head_polygon_mask(rig, human)
+    head_mask = _compute_head_polygon_mask(rig, human, include_neck=include_neck)
 
     bpy.ops.object.select_all(action="DESELECT")
     human.select_set(True)

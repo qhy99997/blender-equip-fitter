@@ -1,0 +1,12 @@
+{
+  "name": "blender-equip-fitter",
+  "displayName": "Blender Equip Fitter",
+  "version": "1.1.0",
+  "description": "Local Blender 5.3 headless 3D asset workstation: character direct-rig/wrap & hair cards, equipment/armor fitting & splitting, PBR baking, studio QA rendering, Godot animation sanitization, dynamic skinning auditing (rig-audit), and motion-curve auditing (anim-audit).",
+  "suggestedPrompts": [
+    "用 blender-equip-fitter 校准单手武器/头盔/盾牌的握点、面数和 PBR 材质并出四宫格穿戴图",
+    "把 A-pose 3D 护甲自动绑骨到 53 骨人形素体，并拆成 chest/gloves/legs/boots 四个换装部件",
+    "用 rig-audit 检查角色或护甲的权重飞点、跨关节泄漏、左右对称和极限姿势变形，并出异常特写图",
+    "用 anim-audit 检测动画库的脚滑、循环首尾跳变、骨盆起伏和关节顿点，并生成运动曲线图"
+  ]
+}

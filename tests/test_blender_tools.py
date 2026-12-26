@@ -92,12 +92,15 @@ class TestBlenderEquipFitter(unittest.TestCase):
     def test_01_params_and_qa_brief(self) -> None:
         reg = run_cli("params")
         self.assertEqual(reg["tool"], "blender-equip-fitter")
-        for sub in ("inspect", "build-ref", "fit", "bake", "render-qa", "smooth-sculpt", "anim-prep"):
+        for sub in (
+            "inspect", "build-ref", "fit", "bake", "render-qa", "smooth-sculpt",
+            "character-wrap", "direct-rig", "hair-build", "anim-prep", "rig-audit", "anim-audit",
+        ):
             self.assertIn(sub, reg["subcommands"])
         for profile in ("godot_humanoid", "mpfb_game_engine", "cc4_cc5", "ue_mannequin", "mixamo", "rigify"):
             self.assertIn(profile, reg["supported_rig_profiles"])
 
-        for tmpl in ("equipment", "character", "animation"):
+        for tmpl in ("equipment", "character", "animation", "rig_audit"):
             brief = run_cli("qa-brief", "--image", "test.png", "--template", tmpl, parse_json=False)
             self.assertNotIn("1.80m", brief)
             self.assertNotIn("dark-fantasy", brief.lower())
@@ -559,6 +562,320 @@ class TestBlenderEquipFitter(unittest.TestCase):
         self.assertEqual(m["non_manifold_edges"], 2 * res["uv_seam_edges"])
         self.assertGreaterEqual(len(m["uv_layers"]), 1)
         self.assertIn("SmoothSculpt_NeutralWhite", [mat["name"] for mat in m["materials"]])
+
+    def test_09_direct_rig_preserve_likeness_and_wrist_hand_swap(self) -> None:
+        raw_unrigged_glb = TMP_DIR / "synth_unrigged_character.glb"
+        rigged_out_glb = TMP_DIR / "synth_direct_rigged_female.glb"
+        rigged_out_blend = TMP_DIR / "synth_direct_rigged_female.blend"
+
+        # Export an unrigged static character mesh (Body + Head joined, armature stripped) to test direct-rig end-to-end
+        run_blender_expr(
+            "import bpy\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{self.asian_female_glb}')\n"
+            "for o in list(bpy.data.objects):\n"
+            "    if o.type == 'ARMATURE' or o.name == 'Eyes':\n"
+            "        bpy.data.objects.remove(o, do_unlink=True)\n"
+            "meshes = [o for o in bpy.data.objects if o.type == 'MESH']\n"
+            "for m in meshes:\n"
+            "    m.modifiers.clear(); m.vertex_groups.clear(); m.parent = None\n"
+            "bpy.ops.object.select_all(action='DESELECT')\n"
+            "for m in meshes: m.select_set(True)\n"
+            "bpy.context.view_layer.objects.active = meshes[0]\n"
+            "if len(meshes) > 1: bpy.ops.object.join()\n"
+            "bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)\n"
+            f"bpy.ops.export_scene.gltf(filepath=r'{raw_unrigged_glb}', export_format='GLB', export_skins=False)\n"
+        )
+
+        res = run_cli(
+            "direct-rig",
+            "--input", str(raw_unrigged_glb),
+            "--output", str(rigged_out_glb),
+            "--gender", "female",
+            "--race", "asian",
+            "--height", "1.68",
+            "--target-tris", "26000",
+            "--save-blend", str(rigged_out_blend),
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(rigged_out_glb.exists())
+        self.assertTrue(rigged_out_blend.exists())
+        self.assertEqual(res["bone_count"], 53)
+        self.assertTrue(res["hand_swap"]["swapped"])
+        self.assertGreater(res["hand_swap"]["bridged_wrist_faces"]["l"], 10)
+        self.assertGreater(res["hand_swap"]["bridged_wrist_faces"]["r"], 10)
+        self.assertGreater(res["skinning"]["hand_verts_restored"], 1500)
+        self.assertEqual(res["skinning"]["fixed_unweighted"], 0)
+
+        ins = run_cli("inspect", "--input", str(rigged_out_glb))
+        self.assertTrue(ins["ok"])
+        self.assertEqual(ins["rig_profile"], "mpfb_game_engine")
+        self.assertAlmostEqual(ins["height_m"], 1.68, delta=0.015)
+        self.assertAlmostEqual(ins["foot_sole_z_m"], 0.0, delta=0.01)
+        self.assertEqual(ins["armature"]["bone_count"], 53)
+        self.assertTrue(ins["armature"]["fk_foot_check"]["left_fk_ok"])
+        self.assertTrue(ins["armature"]["fk_foot_check"]["right_fk_ok"])
+        self.assertTrue(ins["meshes"][0]["has_valid_skin_weights"])
+        self.assertEqual(ins["meshes"][0]["unweighted_verts"], 0)
+
+    def test_10_rig_audit_clean_defects_falsification_and_regression(self) -> None:
+        audit_clean_dir = TMP_DIR / "rig_audit_clean"
+        dump_npz = TMP_DIR / "rig_audit_base.npz"
+        tampered_blend = TMP_DIR / "rig_audit_tampered.blend"
+        diff_dir = TMP_DIR / "rig_audit_diff"
+
+        # 1. Full rig-audit on standard_humanoid_ref.glb (auto-resolves MPFB2 bones + Workbench hotspot sheets)
+        res_clean = run_cli(
+            "rig-audit",
+            "--input", str(REF_MANNEQUIN_GLB),
+            "--checks", "all",
+            "--fast-preset",
+            "--shots", "2",
+            "--out-dir", str(audit_clean_dir),
+            "--dump", str(dump_npz),
+        )
+        self.assertTrue(res_clean["ok"])
+        self.assertEqual(res_clean["rig_profile"], "mpfb_game_engine")
+        self.assertEqual(res_clean["islands"]["influence_stats"]["unweighted_verts"], 0)
+        self.assertGreater(res_clean["mirror"]["paired_ratio"], 0.85)
+        self.assertGreaterEqual(res_clean["sample_count"], 18)
+        self.assertTrue(dump_npz.exists())
+        self.assertTrue(Path(res_clean["report_json"]).exists())
+        for sheet in res_clean.get("scan", {}).get("shot_sheets", []):
+            p = Path(sheet)
+            self.assertTrue(p.exists())
+            w, h = read_png_dimensions(p)
+            self.assertGreater(w, 400)
+            self.assertGreater(h, 200)
+
+        # 2. Inject three known defects into a copy of standard_humanoid_ref.glb:
+        #    (a) stray weight island: paint hand_r=0.9 onto a small patch on the left thigh
+        #    (b) proximal across-joint leak: paint thigh_l=0.45 onto left calf 80-130mm below calf_l head
+        #    (c) both are unilateral -> breaks bilateral symmetry & causes unplanned diff outside hand_r
+        run_blender_expr(
+            "import bpy, numpy as np\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{REF_MANNEQUIN_GLB}')\n"
+            "arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')\n"
+            "body = bpy.data.objects['Body']\n"
+            "vg_hr = body.vertex_groups['hand_r']\n"
+            "vg_tl = body.vertex_groups['thigh_l']\n"
+            "calf_b = arm.data.bones['calf_l']\n"
+            "c_head = arm.matrix_world @ calf_b.head_local\n"
+            "c_way = ((arm.matrix_world @ calf_b.tail_local) - c_head).normalized()\n"
+            "island_v, leak_v = [], []\n"
+            "for v in body.data.vertices:\n"
+            "    w = body.matrix_world @ v.co\n"
+            "    if w.x > 0.08 and w.y < 0.0 and 0.62 < w.z < 0.72:\n"
+            "        island_v.append(v.index)\n"
+            "    rel = w - c_head\n"
+            "    along = rel.dot(c_way) * 1000.0\n"
+            "    aside = (rel - c_way * rel.dot(c_way)).length * 1000.0\n"
+            "    if 80.0 < along < 130.0 and aside < 90.0:\n"
+            "        leak_v.append(v.index)\n"
+            "assert len(island_v) >= 6 and len(leak_v) >= 6, f'Too few verts: {len(island_v)}, {len(leak_v)}'\n"
+            "vg_hr.add(island_v, 0.90, 'REPLACE')\n"
+            "vg_tl.add(leak_v, 0.45, 'REPLACE')\n"
+            f"bpy.ops.wm.save_as_mainfile(filepath=r'{tampered_blend}')\n"
+        )
+
+        # 3. Verify rig-audit catches stray island, across-joint leak, mirror asymmetry, and unplanned regression
+        res_bad = run_cli(
+            "rig-audit",
+            "--input", str(tampered_blend),
+            "--checks", "islands,weights,mirror,diff",
+            "--focus-bone", "LeftLowerLeg",
+            "--expect", "calf|foot|ball",
+            "--sweep", "LeftLowerLeg:x:0:90:45",
+            "--against", str(dump_npz),
+            "--intend", "hand_r",
+            "--fast-preset",
+            "--out-dir", str(diff_dir),
+        )
+        # Note: when --sweep is set, diff matches labels against dump; verify static + mirror + weights here,
+        # and run preset-matched diff right after.
+        self.assertTrue(res_bad["ok"])
+        island_bones = [item["bone"] for item in res_bad["islands"]["islands"]]
+        self.assertIn("hand_r", island_bones, f"Expected hand_r stray island, got {island_bones}")
+        self.assertGreaterEqual(res_bad["weights"]["flagged_joint_leaks"], 1)
+        leak_entry = next(
+            p for p in res_bad["weights"]["across_joint"][0]["proximal_weights"] if p["proximal_bone"] == "thigh_l"
+        )
+        self.assertGreater(leak_entry["far_peak_gt_50mm"], 0.25)
+        self.assertGreaterEqual(res_bad["mirror"]["weight_asymmetry_patches"], 1)
+        self.assertGreaterEqual(res_bad["mirror"]["posed_asymmetry_spots"], 1)
+
+        # 4. Falsify proximal thigh_l leak in memory via --drop-weight (must drop far_peak_gt_50mm to 0)
+        res_drop = run_cli(
+            "rig-audit",
+            "--input", str(tampered_blend),
+            "--checks", "weights",
+            "--focus-bone", "LeftLowerLeg",
+            "--drop-weight", "thigh_l@LeftLowerLeg:50",
+        )
+        self.assertTrue(res_drop["ok"])
+        self.assertGreater(res_drop["dropped_weights"][0]["verts_modified"], 5)
+        thigh_after = [
+            p for p in res_drop["weights"]["across_joint"][0]["proximal_weights"] if p["proximal_bone"] == "thigh_l"
+        ]
+        self.assertTrue(not thigh_after or thigh_after[0]["far_peak_gt_50mm"] < 0.01)
+
+        # 5. Preset-matched regression diff against baseline dump (unplanned thigh_l leak outside --intend hand_r)
+        res_diff = run_cli(
+            "rig-audit",
+            "--input", str(tampered_blend),
+            "--checks", "diff",
+            "--fast-preset",
+            "--against", str(dump_npz),
+            "--intend", "hand_r",
+            "--out-dir", str(diff_dir),
+        )
+        self.assertTrue(res_diff["ok"])
+        self.assertGreater(res_diff["diff"]["samples_matched"], 10)
+        self.assertGreaterEqual(res_diff["diff"]["unplanned_count"], 1)
+        self.assertTrue(Path(res_diff["diff"]["diff_csv"]).exists())
+
+    def test_11_anim_audit_skeleton_only_and_skinned_defects(self) -> None:
+        skel_anim_glb = TMP_DIR / "synth_anim_audit_skel.glb"
+        skel_out_dir = TMP_DIR / "anim_audit_skel_out"
+        skinned_anim_blend = TMP_DIR / "synth_anim_audit_skinned.blend"
+        skinned_out_dir = TMP_DIR / "anim_audit_skinned_out"
+
+        # 1. Skeleton-only multi-clip GLB (like anim-prep output):
+        #    - Walk_Loop: smooth periodic loop (seam error ~ 0)
+        #    - BrokenLoop_Loop: intentional loop seam mismatch + sharp foot snap at frame 12
+        run_blender_expr(
+            "import bpy, math\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            "arm_d = bpy.data.armatures.new('HeroRig')\n"
+            "arm = bpy.data.objects.new('HeroRig', arm_d)\n"
+            "bpy.context.collection.objects.link(arm)\n"
+            "bpy.context.view_layer.objects.active = arm\n"
+            "bpy.ops.object.mode_set(mode='EDIT')\n"
+            "def add_b(name, h, t, parent=None):\n"
+            "    b = arm_d.edit_bones.new(name); b.head = h; b.tail = t\n"
+            "    if parent: b.parent = parent\n"
+            "    return b\n"
+            "b_root = add_b('Root', (0,0,0), (0,0,0.2))\n"
+            "b_hips = add_b('Hips', (0,0,0.95), (0,0,1.10), b_root)\n"
+            "b_sp = add_b('Spine', (0,0,1.10), (0,0,1.45), b_hips)\n"
+            "add_b('Head', (0,0,1.52), (0,0,1.72), b_sp)\n"
+            "b_ul = add_b('LeftUpperArm', (0.18,0,1.42), (0.38,0,1.25), b_sp)\n"
+            "add_b('LeftHand', (0.38,0,1.25), (0.48,0,1.15), b_ul)\n"
+            "b_ur = add_b('RightUpperArm', (-0.18,0,1.42), (-0.38,0,1.25), b_sp)\n"
+            "add_b('RightHand', (-0.38,0,1.25), (-0.48,0,1.15), b_ur)\n"
+            "b_llu = add_b('LeftUpperLeg', (0.10,0,0.90), (0.10,0,0.48), b_hips)\n"
+            "b_lll = add_b('LeftLowerLeg', (0.10,0,0.48), (0.10,0,0.08), b_llu)\n"
+            "add_b('LeftFoot', (0.10,0,0.08), (0.10,-0.12,0.02), b_lll)\n"
+            "b_rlu = add_b('RightUpperLeg', (-0.10,0,0.90), (-0.10,0,0.48), b_hips)\n"
+            "b_rll = add_b('RightLowerLeg', (-0.10,0,0.48), (-0.10,0,0.08), b_rlu)\n"
+            "add_b('RightFoot', (-0.10,0,0.08), (-0.10,-0.12,0.02), b_rll)\n"
+            "bpy.ops.object.mode_set(mode='OBJECT')\n"
+            "arm.animation_data_create()\n"
+            "def make_clip(name, broken=False):\n"
+            "    act = bpy.data.actions.new(name)\n"
+            "    arm.animation_data.action = act\n"
+            "    for fr in range(1, 25):\n"
+            "        t = (fr - 1) / 23.0\n"
+            "        ang = 2.0 * math.pi * t\n"
+            "        arm.pose.bones['Hips'].location = (0.0, 0.03 * math.sin(2.0 * ang), 0.0)\n"
+            "        arm.pose.bones['Hips'].keyframe_insert('location', frame=fr)\n"
+            "        arm.pose.bones['LeftUpperLeg'].rotation_mode = 'XYZ'\n"
+            "        arm.pose.bones['RightUpperLeg'].rotation_mode = 'XYZ'\n"
+            "        l_rot = 0.35 * math.sin(ang)\n"
+            "        if broken:\n"
+            "            l_rot += 0.45 * t\n"
+            "            if fr == 12:\n"
+            "                l_rot += 0.60\n"
+            "        arm.pose.bones['LeftUpperLeg'].rotation_euler = (l_rot, 0.0, 0.0)\n"
+            "        arm.pose.bones['LeftUpperLeg'].keyframe_insert('rotation_euler', frame=fr)\n"
+            "        arm.pose.bones['RightUpperLeg'].rotation_euler = (-0.35 * math.sin(ang), 0.0, 0.0)\n"
+            "        arm.pose.bones['RightUpperLeg'].keyframe_insert('rotation_euler', frame=fr)\n"
+            "    tr = arm.animation_data.nla_tracks.new(); tr.name = name\n"
+            "    st = tr.strips.new(name, 1, act); st.name = name\n"
+            "    arm.animation_data.action = None\n"
+            "make_clip('Walk_Loop', broken=False)\n"
+            "make_clip('BrokenLoop_Loop', broken=True)\n"
+            f"bpy.ops.export_scene.gltf(filepath=r'{skel_anim_glb}', export_format='GLB', export_animations=True, export_animation_mode='NLA_TRACKS', export_nla_strips=True)\n"
+        )
+
+        res_sk = run_cli(
+            "anim-audit",
+            "--input", str(skel_anim_glb),
+            "--out-dir", str(skel_out_dir),
+        )
+        self.assertTrue(res_sk["ok"])
+        self.assertEqual(res_sk["clip_count"], 2)
+        by_name = {c["name"]: c for c in res_sk["clips"]}
+        self.assertIn("Walk_Loop", by_name)
+        self.assertIn("BrokenLoop_Loop", by_name)
+
+        walk = by_name["Walk_Loop"]
+        broken = by_name["BrokenLoop_Loop"]
+        self.assertEqual(walk["mode"], "skeleton_only")
+        self.assertTrue(walk["loop_detected"])
+        self.assertLess(walk["loop_seam_p95_mm"], 5.0)
+        self.assertFalse(broken["loop_detected"])
+        self.assertGreater(broken["loop_seam_p95_mm"], 20.0)
+        self.assertTrue(any("loop_clip_seam_mismatch" in w for w in broken["warnings"]))
+        self.assertEqual(broken["joint_jerk"]["peaks"][0]["frame"], 12)
+        self.assertGreater(broken["joint_jerk"]["peaks"][0]["mm"], 50.0)
+        for clip in (walk, broken):
+            png = Path(clip["motion_png"])
+            self.assertTrue(png.exists())
+            w, h = read_png_dimensions(png)
+            self.assertEqual(w, 1200)
+            self.assertGreater(h, 400)
+
+        # 2. Skinned character with deliberate foot slide during stance + --against comparison
+        run_blender_expr(
+            "import bpy, math\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{REF_MANNEQUIN_GLB}')\n"
+            "arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')\n"
+            "arm.animation_data_create()\n"
+            "act = bpy.data.actions.new('SlideTest')\n"
+            "arm.animation_data.action = act\n"
+            "for fr in range(1, 25):\n"
+            "    t = (fr - 1) / 23.0\n"
+            # Right foot stays on ground while sliding horizontally ~80mm via root/pelvis horizontal drift;
+            # Left leg lifts in middle frames to create a clear swing span.
+            "    arm.pose.bones['pelvis'].location = (0.0, 0.0, 0.08 * t)\n"
+            "    arm.pose.bones['pelvis'].keyframe_insert('location', frame=fr)\n"
+            "    lift = max(0.0, math.sin(math.pi * t))\n"
+            "    arm.pose.bones['thigh_l'].rotation_mode = 'XYZ'\n"
+            "    arm.pose.bones['calf_l'].rotation_mode = 'XYZ'\n"
+            "    arm.pose.bones['thigh_l'].rotation_euler = (-0.55 * lift, 0.0, 0.0)\n"
+            "    arm.pose.bones['calf_l'].rotation_euler = (0.90 * lift, 0.0, 0.0)\n"
+            "    arm.pose.bones['thigh_l'].keyframe_insert('rotation_euler', frame=fr)\n"
+            "    arm.pose.bones['calf_l'].keyframe_insert('rotation_euler', frame=fr)\n"
+            f"bpy.ops.wm.save_as_mainfile(filepath=r'{skinned_anim_blend}')\n"
+        )
+
+        res_skin = run_cli(
+            "anim-audit",
+            "--input", str(skinned_anim_blend),
+            "--out-dir", str(skinned_out_dir),
+        )
+        self.assertTrue(res_skin["ok"])
+        self.assertEqual(res_skin["clip_count"], 1)
+        c0 = res_skin["clips"][0]
+        self.assertEqual(c0["mode"], "skinned")
+        self.assertEqual(c0["foot_measurement_mode"], "mesh_sole")
+        self.assertIsNotNone(c0["skin_jerk"])
+        self.assertGreater(c0["max_stance_slide_mm"], 35.0)
+        self.assertTrue(Path(c0["motion_png"]).exists())
+
+        # Verify --against self-comparison works cleanly
+        res_cmp = run_cli(
+            "anim-audit",
+            "--input", str(skinned_anim_blend),
+            "--against", str(res_skin["report_json"]),
+            "--no-plots",
+        )
+        self.assertTrue(res_cmp["ok"])
+        self.assertEqual(len(res_cmp["comparison"]), 1)
+        self.assertEqual(res_cmp["comparison"][0]["clip"], "SlideTest")
 
 
 if __name__ == "__main__":
