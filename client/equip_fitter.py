@@ -3,13 +3,11 @@ Agent-native local Blender 5.3.1 atomic asset workstation CLI (`blender-equip-fi
 
 Subcommands:
   inspect    Non-destructive headless JSON asset inspector (meshes, UVs, textures, skinning, rig profile, bounds).
-  build-ref  Parametric MPFB2 humanoid reference mannequin generator (gender, race, height, dual-layer eyes, templates).
   fit        Cross-rig equipment calibration, optional decimation/PBR tuning, armor rigging/splitting, wear-test.
   batch      Sequential runner for multiple fit jobs from a JSON manifest.
   bake          Cycles GPU/CPU high-to-low cage map baker (normal, albedo, roughness, metallic, ao) + optional GLB packing.
   render-qa     Decoupled multi-preset studio QA renderer (character_turnaround, face_closeup, gameplay_48deg, equip_wear_test, object_6view).
   smooth-sculpt Feature-preserving regional sculpt smoother, pedestal base slicer, and seamless 2-island UV prep.
-  character-wrap Non-rigid landmark + feature-protected character topology wrapper (MPFB2 rig + dual-layer eyes + 2K/4K bake + seam harmonization).
   direct-rig     Preserve-likeness direct character rigger (UV-preserving decimate + seamless wrist 5-finger hand swap + 53-bone auto-rig, zero re-baking).
   hair-build     Layered volumetric V-arch Hair Cards, Scalp Under-Cap, 2K Strand Atlas & SpringBone physics rig builder.
   anim-prep     In-Place & pure-FK animation sanitizer exporting Godot AnimationLibrary-ready GLB + report JSON.
@@ -116,31 +114,6 @@ def cmd_inspect(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
     return run_blender_script(blender_bin, BLENDER_DIR / "inspect_asset.py", args, marker="INSPECT_RESULT_JSON:")
 
 
-def cmd_build_ref(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
-    args: list[str] = [
-        "--out-dir", str(cfg.get("out_dir", ASSETS_DIR)),
-        "--out-name", str(cfg.get("out_name", "standard_humanoid_ref.glb")),
-        "--gender", str(cfg.get("gender", "male")),
-        "--race", str(cfg.get("race", "balanced")),
-        "--material-mode", str(cfg.get("material_mode", "auto")),
-    ]
-    for key, flag in [
-        ("height", "--height"),
-        ("muscle", "--muscle"),
-        ("weight", "--weight"),
-        ("age", "--age"),
-        ("cupsize", "--cupsize"),
-        ("save_blend", "--save-blend"),
-    ]:
-        if cfg.get(key) is not None:
-            args.extend([flag, str(cfg[key])])
-    if cfg.get("with_eyes"):
-        args.append("--with-eyes")
-    if cfg.get("no_templates"):
-        args.append("--no-templates")
-    return run_blender_script(blender_bin, BLENDER_DIR / "build_reference_mannequin.py", args, marker="BUILD_REF_JSON:")
-
-
 def cmd_fit(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
     args: list[str] = [
         "--input", str(cfg["input"]),
@@ -205,48 +178,6 @@ def cmd_bake(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
         if cfg.get(key) is not None:
             args.extend([flag, str(cfg[key])])
     return run_blender_script(blender_bin, BLENDER_DIR / "bake_maps.py", args, marker="BAKE_RESULT_JSON:")
-
-
-def cmd_character_wrap(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
-    args: list[str] = [
-        "--output", str(cfg["output"]),
-        "--gender", str(cfg.get("gender", "male")),
-        "--race", str(cfg.get("race", "asian")),
-        "--head-max-disp", str(cfg.get("head_max_disp", 0.006)),
-        "--body-max-disp", str(cfg.get("body_max_disp", 0.014)),
-        "--mask-back-hair", str(cfg.get("mask_back_hair", "auto")),
-        "--bake-res", str(cfg.get("bake_res", 2048)),
-        "--bake-samples", str(cfg.get("bake_samples", 16)),
-        "--bake-device", str(cfg.get("bake_device", "auto")),
-        "--head-cage-extrusion", str(cfg.get("head_cage_extrusion", 0.028)),
-        "--body-cage-extrusion", str(cfg.get("body_cage_extrusion", 0.040)),
-    ]
-    for key, flag in [
-        ("out_dir", "--out-dir"),
-        ("head_source", "--head-source"),
-        ("body_source", "--body-source"),
-        ("height", "--height"),
-        ("muscle", "--muscle"),
-        ("weight", "--weight"),
-        ("age", "--age"),
-        ("cupsize", "--cupsize"),
-        ("finalize_blend", "--finalize-blend"),
-        ("head_maps_dir", "--head-maps-dir"),
-        ("body_maps_dir", "--body-maps-dir"),
-        ("head_prefix", "--head-prefix"),
-        ("body_prefix", "--body-prefix"),
-        ("save_blend", "--save-blend"),
-    ]:
-        if cfg.get(key) is not None:
-            args.extend([flag, str(cfg[key])])
-    for key, flag in [
-        ("no_eyes", "--no-eyes"),
-        ("no_harmonize_neck", "--no-harmonize-neck"),
-        ("skip_bake", "--skip-bake"),
-    ]:
-        if cfg.get(key):
-            args.append(flag)
-    return run_blender_script(blender_bin, BLENDER_DIR / "character_wrap.py", args, marker="CHARACTER_WRAP_RESULT_JSON:")
 
 
 def cmd_direct_rig(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -457,20 +388,6 @@ def get_params_registry() -> dict[str, Any]:
                     {"name": "--json-out", "default": None, "range_or_choices": "path", "when_to_tune": "Persist JSON report for downstream scripts or QA."},
                 ],
             },
-            "build-ref": {
-                "purpose": "Generate parametric MPFB2 humanoid reference mannequin and optional armor templates.",
-                "params": [
-                    {"name": "--gender", "default": "male", "range_or_choices": ["male", "female"], "when_to_tune": "Select male or female anatomical proportions."},
-                    {"name": "--race", "default": "balanced", "range_or_choices": ["asian", "caucasian", "african", "balanced"], "when_to_tune": "Set facial/body ethnicity macro weights."},
-                    {"name": "--height", "default": "1.82 (male) / 1.68 (female)", "range_or_choices": "1.30..2.30 (meters)", "when_to_tune": "Match exact character target height."},
-                    {"name": "--muscle", "default": "0.72 (male) / 0.34 (female)", "range_or_choices": "0.0..1.0", "when_to_tune": "Adjust athletic vs slender build."},
-                    {"name": "--weight", "default": "0.48 (male) / 0.40 (female)", "range_or_choices": "0.0..1.0", "when_to_tune": "Adjust body mass."},
-                    {"name": "--with-eyes", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Add dual-layer realistic sclera/iris + glossy cornea eyeballs rigged to LeftEye/RightEye."},
-                    {"name": "--material-mode", "default": "auto", "range_or_choices": ["auto", "studio_clay", "natural_skin"], "when_to_tune": "auto uses natural_skin with --with-eyes and studio_clay otherwise."},
-                    {"name": "--no-templates", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Skip rebuilding armor_light/medium/heavy_template.glb for fast character base generation."},
-                    {"name": "--save-blend", "default": None, "range_or_choices": "path.blend", "when_to_tune": "Hand off rigged base mesh to Blender GUI."},
-                ],
-            },
             "fit": {
                 "purpose": "Calibrate equipment scale/pivot/PBR, rig full-body armor across any skeleton, and optionally render wear-tests.",
                 "params": [
@@ -500,17 +417,6 @@ def get_params_registry() -> dict[str, Any]:
                     {"name": "--samples", "default": 16, "range_or_choices": "4..128", "when_to_tune": "Increase to 32-64 for cleaner AO gradients."},
                     {"name": "--pack-glb", "default": None, "range_or_choices": "path.glb", "when_to_tune": "Bind baked maps + packed ORM onto low-poly mesh while preserving armature & skin weights."},
                     {"name": "--save-blend", "default": None, "range_or_choices": "path.blend", "when_to_tune": "Inspect cage/ray alignment in Blender GUI."},
-                ],
-            },
-            "character-wrap": {
-                "purpose": "Wrap a clean rigged MPFB2 humanoid onto high-detail AI bald-head & full-body sculpts with eyelid/lip/hand/foot protection, re-seated dual-layer eyes, dedicated Head/Body UVs, and optional 2K/4K Cycles bake + neck/back-hair harmonization.",
-                "params": [
-                    {"name": "--head-source / --body-source", "default": None, "range_or_choices": ".glb|.obj|.blend", "when_to_tune": "Provide smoothed bald head sculpt and/or full-body sculpt."},
-                    {"name": "--gender / --race / --height", "default": "male / asian / 1.82 (1.68 female)", "range_or_choices": "gender/race/meters", "when_to_tune": "Match target protagonist proportions before wrapping."},
-                    {"name": "--head-max-disp / --body-max-disp", "default": "0.006 / 0.014 (m)", "range_or_choices": "0.004..0.04", "when_to_tune": "Clamp per-vertex micro-projection displacement to prevent spikes or tearing."},
-                    {"name": "--mask-back-hair", "default": "auto", "range_or_choices": ["auto", "on", "off"], "when_to_tune": "Protects upper back geometry & cleans dark hair projection when body source has long hair (auto=on for female)."},
-                    {"name": "--bake-res / --bake-device / --skip-bake", "default": "2048 / auto / False", "range_or_choices": "1024|2048|4096, auto|gpu|cpu", "when_to_tune": "Use --skip-bake + --save-blend on low-spec laptops, bake 4K on GPU, then run --finalize-blend."},
-                    {"name": "--finalize-blend / --head-maps-dir / --body-maps-dir", "default": None, "range_or_choices": "paths", "when_to_tune": "Harmonize neck seams, clean back hair, bind external baked maps, and export final rigged GLB."},
                 ],
             },
             "direct-rig": {
@@ -573,7 +479,7 @@ def get_params_registry() -> dict[str, Any]:
             "rig-audit": {
                 "purpose": "Non-destructive dynamic skinning, stray weight island, across-joint leakage, bilateral mirror symmetry, anatomical stress-pose, and regression diff auditor.",
                 "params": [
-                    {"name": "--input", "default": None, "range_or_choices": ".glb|.gltf|.fbx|.obj|.blend", "when_to_tune": "Run after direct-rig, character-wrap, or armor_suit fitting to catch dynamic deformation & weight defects."},
+                    {"name": "--input", "default": None, "range_or_choices": ".glb|.gltf|.fbx|.obj|.blend", "when_to_tune": "Run after direct-rig or armor_suit fitting to catch dynamic deformation & weight defects."},
                     {"name": "--checks", "default": "all", "range_or_choices": "all | subset of islands,weights,mirror,scan,diff", "when_to_tune": "Use islands,weights for fast static weight triage; use all (or scan,mirror) for full dynamic verification."},
                     {"name": "--preset", "default": "auto", "range_or_choices": "auto | shoulder[:bone] | hip[:thigh,calf] | none", "when_to_tune": "auto resolves LeftUpperArm + LeftUpperLeg/LeftLowerLeg via RigAdapter across all supported skeletons."},
                     {"name": "--fast-preset", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Evaluate neutral twist only (3x faster) during quick iterations; omit for full twisted stress poses."},
@@ -631,7 +537,7 @@ def cmd_qa_brief(
             "1. **Anatomy & Proportions**: Check silhouette balance, head-to-body ratio, limb lengths, joint placement, and stance grounding.\n"
             "2. **Face & Eye Alignment**: Inspect facial planes, symmetry, eyelids, cornea specular catch-lights, and check for eyeball gaps/protrusion or texture distortion.\n"
             "3. **Surface & PBR Readability**: Check shading smoothness, normal/roughness response, seams, and silhouette readability across turnaround and gameplay angles.\n"
-            "4. **Verdict**: `PASS`, `PASS WITH NOTES`, or `FAIL`, plus exact CLI parameters to tune (`build-ref`, `bake`, or `render-qa`)."
+            "4. **Verdict**: `PASS`, `PASS WITH NOTES`, or `FAIL`, plus exact CLI parameters to tune (`direct-rig`, `bake`, or `render-qa`)."
         )
     if template == "rig_audit":
         return (
@@ -689,22 +595,6 @@ def main() -> None:
     p_ins.add_argument("--input", required=True)
     p_ins.add_argument("--json-out", help="Optional path to write JSON report")
 
-    # build-ref
-    p_ref = sub.add_parser("build-ref", help="Build parametric MPFB2 humanoid reference mannequin + optional armor templates")
-    p_ref.add_argument("--out-dir", default=str(ASSETS_DIR))
-    p_ref.add_argument("--out-name", default="standard_humanoid_ref.glb")
-    p_ref.add_argument("--gender", choices=["male", "female"], default="male")
-    p_ref.add_argument("--race", choices=["asian", "caucasian", "african", "balanced"], default="balanced")
-    p_ref.add_argument("--height", type=float)
-    p_ref.add_argument("--muscle", type=float)
-    p_ref.add_argument("--weight", type=float)
-    p_ref.add_argument("--age", type=float)
-    p_ref.add_argument("--cupsize", type=float)
-    p_ref.add_argument("--with-eyes", action="store_true")
-    p_ref.add_argument("--material-mode", choices=["auto", "studio_clay", "natural_skin"], default="auto")
-    p_ref.add_argument("--no-templates", action="store_true")
-    p_ref.add_argument("--save-blend")
-
     # fit
     p_fit = sub.add_parser("fit", help="Standardize an equipment .glb across any skeleton and optionally run wear-test")
     p_fit.add_argument("--input", required=True)
@@ -756,37 +646,6 @@ def main() -> None:
     p_bake.add_argument("--cage-object")
     p_bake.add_argument("--pack-glb")
     p_bake.add_argument("--save-blend")
-
-    # character-wrap
-    p_cw = sub.add_parser("character-wrap", help="Non-rigid character topology wrapper, dual-layer eyes, and PBR baker")
-    p_cw.add_argument("--output", required=True)
-    p_cw.add_argument("--out-dir")
-    p_cw.add_argument("--head-source")
-    p_cw.add_argument("--body-source")
-    p_cw.add_argument("--gender", choices=["male", "female"], default="male")
-    p_cw.add_argument("--race", choices=["asian", "caucasian", "african", "balanced"], default="asian")
-    p_cw.add_argument("--height", type=float)
-    p_cw.add_argument("--muscle", type=float)
-    p_cw.add_argument("--weight", type=float)
-    p_cw.add_argument("--age", type=float)
-    p_cw.add_argument("--cupsize", type=float)
-    p_cw.add_argument("--no-eyes", action="store_true")
-    p_cw.add_argument("--head-max-disp", type=float, default=0.006)
-    p_cw.add_argument("--body-max-disp", type=float, default=0.014)
-    p_cw.add_argument("--mask-back-hair", choices=["auto", "on", "off"], default="auto")
-    p_cw.add_argument("--no-harmonize-neck", action="store_true")
-    p_cw.add_argument("--bake-res", type=int, default=2048)
-    p_cw.add_argument("--bake-samples", type=int, default=16)
-    p_cw.add_argument("--bake-device", choices=["auto", "gpu", "cpu"], default="auto")
-    p_cw.add_argument("--head-cage-extrusion", type=float, default=0.028)
-    p_cw.add_argument("--body-cage-extrusion", type=float, default=0.040)
-    p_cw.add_argument("--skip-bake", action="store_true")
-    p_cw.add_argument("--finalize-blend")
-    p_cw.add_argument("--head-maps-dir")
-    p_cw.add_argument("--body-maps-dir")
-    p_cw.add_argument("--head-prefix")
-    p_cw.add_argument("--body-prefix")
-    p_cw.add_argument("--save-blend")
 
     # direct-rig
     p_dr = sub.add_parser("direct-rig", help="Preserve-likeness direct character rigger + seamless wrist 5-finger hand swap")
@@ -961,17 +820,11 @@ def main() -> None:
     if args.cmd == "inspect":
         res = cmd_inspect(blender_bin, vars(args))
         print(json.dumps(res, indent=2))
-    elif args.cmd == "build-ref":
-        res = cmd_build_ref(blender_bin, vars(args))
-        print(json.dumps(res, indent=2))
     elif args.cmd == "fit":
         res = cmd_fit(blender_bin, vars(args))
         print(json.dumps(res, indent=2))
     elif args.cmd == "bake":
         res = cmd_bake(blender_bin, vars(args))
-        print(json.dumps(res, indent=2))
-    elif args.cmd == "character-wrap":
-        res = cmd_character_wrap(blender_bin, vars(args))
         print(json.dumps(res, indent=2))
     elif args.cmd == "direct-rig":
         res = cmd_direct_rig(blender_bin, vars(args))

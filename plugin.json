@@ -2,7 +2,7 @@
   "name": "blender-equip-fitter",
   "displayName": "Blender Equip Fitter",
   "version": "1.1.0",
-  "description": "Local Blender 5.3 headless 3D asset workstation: character direct-rig/wrap & hair cards, equipment/armor fitting & splitting, PBR baking, studio QA rendering, Godot animation sanitization, dynamic skinning auditing (rig-audit), and motion-curve auditing (anim-audit).",
+  "description": "Local Blender 5.3 headless 3D asset workstation: direct likeness-preserving character rigging, layered hair cards, equipment/armor fitting & splitting, PBR baking, studio QA rendering, Godot animation sanitization, dynamic skinning auditing (rig-audit), and motion-curve auditing (anim-audit).",
   "suggestedPrompts": [
     "用 blender-equip-fitter 校准单手武器/头盔/盾牌的握点、面数和 PBR 材质并出四宫格穿戴图",
     "把 A-pose 3D 护甲自动绑骨到 53 骨人形素体，并拆成 chest/gloves/legs/boots 四个换装部件",

@@ -66,8 +66,6 @@ def run_blender_expr(expr: str) -> str:
 
 
 class TestBlenderEquipFitter(unittest.TestCase):
-    asian_female_glb: Path = TMP_DIR / "asian_female_168.glb"
-
     @classmethod
     def setUpClass(cls) -> None:
         if TMP_DIR.exists():
@@ -75,28 +73,16 @@ class TestBlenderEquipFitter(unittest.TestCase):
         TMP_DIR.mkdir(parents=True, exist_ok=True)
         VERIFY_DIR.mkdir(parents=True, exist_ok=True)
 
-        # Build the Asian female 1.68m mannequin with dual-layer eyes once for downstream tests
-        res = run_cli(
-            "build-ref",
-            "--out-dir", str(TMP_DIR),
-            "--out-name", cls.asian_female_glb.name,
-            "--gender", "female",
-            "--race", "asian",
-            "--height", "1.68",
-            "--with-eyes",
-            "--no-templates",
-            "--save-blend", str(TMP_DIR / "asian_female_168.blend"),
-        )
-        cls.build_ref_result = res
-
     def test_01_params_and_qa_brief(self) -> None:
         reg = run_cli("params")
         self.assertEqual(reg["tool"], "blender-equip-fitter")
         for sub in (
-            "inspect", "build-ref", "fit", "bake", "render-qa", "smooth-sculpt",
-            "character-wrap", "direct-rig", "hair-build", "anim-prep", "rig-audit", "anim-audit",
+            "inspect", "fit", "bake", "render-qa", "smooth-sculpt",
+            "direct-rig", "hair-build", "anim-prep", "rig-audit", "anim-audit",
         ):
             self.assertIn(sub, reg["subcommands"])
+        self.assertNotIn("character-wrap", reg["subcommands"])
+        self.assertNotIn("build-ref", reg["subcommands"])
         for profile in ("godot_humanoid", "mpfb_game_engine", "cc4_cc5", "ue_mannequin", "mixamo", "rigify"):
             self.assertIn(profile, reg["supported_rig_profiles"])
 
@@ -105,8 +91,8 @@ class TestBlenderEquipFitter(unittest.TestCase):
             self.assertNotIn("1.80m", brief)
             self.assertNotIn("dark-fantasy", brief.lower())
 
-    def test_02_inspect_fnd_hero_and_mpfb_ref(self) -> None:
-        # 1. Inspect MPFB2 standard_humanoid_ref.glb
+    def test_02_inspect_fnd_hero_and_ref_mannequin(self) -> None:
+        # 1. Inspect bundled static standard_humanoid_ref.glb
         ref_rep = run_cli("inspect", "--input", str(REF_MANNEQUIN_GLB))
         self.assertTrue(ref_rep["ok"])
         self.assertEqual(ref_rep["rig_profile"], "mpfb_game_engine")
@@ -116,50 +102,23 @@ class TestBlenderEquipFitter(unittest.TestCase):
         self.assertTrue(ref_rep["armature"]["fk_foot_check"]["left_fk_ok"])
         self.assertTrue(ref_rep["armature"]["fk_foot_check"]["right_fk_ok"])
 
-        # 2. Inspect FND HeroMale.glb (read-only)
-        self.assertTrue(HERO_MALE_GLB.exists(), f"Missing FND HeroMale.glb at {HERO_MALE_GLB}")
-        hero_rep = run_cli("inspect", "--input", str(HERO_MALE_GLB))
-        self.assertTrue(hero_rep["ok"])
-        self.assertEqual(hero_rep["rig_profile"], "godot_humanoid")
-        self.assertGreater(hero_rep["totals"]["verts"], 5000)
-        self.assertGreater(hero_rep["height_m"], 1.0)
-        self.assertTrue(hero_rep["armature"]["fk_foot_check"]["left_fk_ok"])
-        self.assertTrue(hero_rep["armature"]["fk_foot_check"]["right_fk_ok"])
-
-    def test_03_build_ref_asian_female_with_eyes(self) -> None:
-        res = self.build_ref_result
-        self.assertTrue(res["ok"])
-        self.assertTrue(self.asian_female_glb.exists())
-        self.assertTrue((TMP_DIR / "asian_female_168.blend").exists())
-
-        rep = run_cli("inspect", "--input", str(self.asian_female_glb))
-        self.assertTrue(rep["ok"])
-        self.assertAlmostEqual(rep["height_m"], 1.68, delta=0.015)
-        self.assertAlmostEqual(rep["foot_sole_z_m"], 0.0, delta=0.01)
-
-        mesh_names = {m["name"] for m in rep["meshes"]}
-        self.assertTrue({"Body", "Head", "Eyes"}.issubset(mesh_names), f"Got meshes: {mesh_names}")
-
-        eyes_mesh = next(m for m in rep["meshes"] if m["name"] == "Eyes")
-        self.assertTrue(eyes_mesh["has_valid_skin_weights"])
-        self.assertEqual(eyes_mesh["unweighted_verts"], 0)
-        eye_mat_names = {m["name"] for m in eyes_mesh["materials"]}
-        self.assertIn("Eye_Iris_Sclera", eye_mat_names)
-        self.assertIn("Eye_Cornea", eye_mat_names)
-
-        bone_map = {b["name"]: b for b in rep["armature"]["bones"]}
-        self.assertIn("LeftEye", bone_map)
-        self.assertIn("RightEye", bone_map)
-        self.assertEqual(bone_map["LeftEye"]["parent"], "head")
-        self.assertEqual(bone_map["RightEye"]["parent"], "head")
+        # 2. Inspect FND HeroMale.glb (read-only) if present on disk
+        if HERO_MALE_GLB.exists():
+            hero_rep = run_cli("inspect", "--input", str(HERO_MALE_GLB))
+            self.assertTrue(hero_rep["ok"])
+            self.assertEqual(hero_rep["rig_profile"], "godot_humanoid")
+            self.assertGreater(hero_rep["totals"]["verts"], 5000)
+            self.assertGreater(hero_rep["height_m"], 1.0)
+            self.assertTrue(hero_rep["armature"]["fk_foot_check"]["left_fk_ok"])
+            self.assertTrue(hero_rep["armature"]["fk_foot_check"]["right_fk_ok"])
 
     def test_04_render_qa_face_and_turnaround(self) -> None:
-        face_png = VERIFY_DIR / "asian_female_face_closeup.png"
-        turn_png = VERIFY_DIR / "asian_female_turnaround.png"
+        face_png = VERIFY_DIR / "ref_mannequin_face_closeup.png"
+        turn_png = VERIFY_DIR / "ref_mannequin_turnaround.png"
 
         r1 = run_cli(
             "render-qa",
-            "--input", str(self.asian_female_glb),
+            "--input", str(REF_MANNEQUIN_GLB),
             "--out", str(face_png),
             "--preset", "face_closeup",
             "--res", "1024",
@@ -171,7 +130,7 @@ class TestBlenderEquipFitter(unittest.TestCase):
 
         r2 = run_cli(
             "render-qa",
-            "--input", str(self.asian_female_glb),
+            "--input", str(REF_MANNEQUIN_GLB),
             "--out", str(turn_png),
             "--preset", "character_turnaround",
             "--res", "1024",
@@ -572,7 +531,7 @@ class TestBlenderEquipFitter(unittest.TestCase):
         run_blender_expr(
             "import bpy\n"
             "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
-            f"bpy.ops.import_scene.gltf(filepath=r'{self.asian_female_glb}')\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{REF_MANNEQUIN_GLB}')\n"
             "for o in list(bpy.data.objects):\n"
             "    if o.type == 'ARMATURE' or o.name == 'Eyes':\n"
             "        bpy.data.objects.remove(o, do_unlink=True)\n"

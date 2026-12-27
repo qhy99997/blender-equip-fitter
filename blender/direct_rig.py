@@ -44,7 +44,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import build_reference_mannequin as ref_builder
+import mesh_utils
 import rig_adapter
 
 
@@ -451,14 +451,25 @@ def _extract_donor_hands_and_finger_bones(
 ) -> dict[str, dict[str, Any]]:
     """
     Extract ONLY clean separated 5-finger left & right hand meshes + exact local finger bone
-    transforms + exact pre-authored vertex weights from MPFB2 (ZERO face/body/arm geometry!).
+    transforms + exact pre-authored vertex weights from the bundled static humanoid reference
+    GLB (`assets/standard_humanoid_ref.glb`).
     """
-    # Build in a clean temporary collection/objects
+    _ = (gender, race, height_m)
+    ref_glb = SCRIPT_DIR.parent / "assets" / "standard_humanoid_ref.glb"
+    if not ref_glb.exists():
+        raise FileNotFoundError(f"Missing static donor hand reference GLB: {ref_glb}")
+
     before = set(bpy.data.objects)
-    rig, human, _ = ref_builder.create_mpfb_human(
-        gender=gender, race=race, height_m=height_m,
-    )
+    bpy.ops.import_scene.gltf(filepath=str(ref_glb))
     bpy.context.view_layer.update()
+
+    added = [o for o in bpy.data.objects if o not in before]
+    rig = next((o for o in added if o.type == "ARMATURE"), None)
+    human = next((o for o in added if o.type == "MESH" and o.name.startswith("Body")), None)
+    if human is None:
+        human = next((o for o in added if o.type == "MESH"), None)
+    if rig is None or human is None:
+        raise RuntimeError(f"Failed to load armature and Body mesh from {ref_glb}")
 
     finger_prefixes = ("thumb_", "index_", "middle_", "ring_", "pinky_")
     hand_data: dict[str, dict[str, Any]] = {}
@@ -479,9 +490,9 @@ def _extract_donor_hands_and_finger_bones(
         pnk_p = rig.matrix_world @ b_pnk.head_local
 
         # True anatomical orthonormal hand frame:
-        #   u_src: palm centerline (wrist -> middle knuckle, eliminates MPFB2 wrist bend!)
-        #   k_src: true dorsal knuckle line (pinky -> index, orthogonalized to u_src — eliminates 45° hyper-pronation!)
-        #   n_src: u_src x k_src (det=+1 right-handed: palm normal on left hand, dorsal normal on right hand!)
+        #   u_src: palm centerline (wrist -> middle knuckle)
+        #   k_src: true dorsal knuckle line (pinky -> index, orthogonalized to u_src)
+        #   n_src: u_src x k_src (det=+1 right-handed)
         u_src = (mid_p - w_pos).normalized()
         raw_k = idx_p - pnk_p
         k_src = (raw_k - raw_k.dot(u_src) * u_src).normalized()
@@ -505,6 +516,14 @@ def _extract_donor_hands_and_finger_bones(
         h_obj.select_set(True)
         bpy.context.view_layer.objects.active = h_obj
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+        # Weld glTF UV-seam duplicate verts so boundary detection strictly finds the open wrist ring
+        bm_weld = bmesh.new()
+        bm_weld.from_mesh(h_obj.data)
+        bmesh.ops.remove_doubles(bm_weld, verts=bm_weld.verts[:], dist=1e-5)
+        bm_weld.to_mesh(h_obj.data)
+        bm_weld.free()
+        h_obj.data.update()
 
         # Keep polygons weighted to hand_{side} or any finger_{side} bone
         keep_vg_names = {hand_bn} | {
@@ -612,7 +631,7 @@ def _swap_hands_at_wrists(
     avg_rgh = float(np.mean(wrist_rghs))
 
     # Match Colab Material_0's exact BRDF (subsurface_weight=0.0 avoids red-pink shift on thin fingers!)
-    hand_mat = ref_builder.make_pbr_mat(
+    hand_mat = mesh_utils.make_pbr_mat(
         "Hero_Hand_Skin_Matched",
         (avg_rgb[0], avg_rgb[1], avg_rgb[2], 1.0),
         metallic=0.0,
@@ -1331,7 +1350,7 @@ def run_direct_rig(
         bpy.ops.wm.save_as_mainfile(filepath=str(save_blend))
 
     output_glb.parent.mkdir(parents=True, exist_ok=True)
-    ref_builder.export_selected_glb([rig, hero_obj], output_glb)
+    mesh_utils.export_selected_glb([rig, hero_obj], output_glb)
 
     final_tris = sum(max(len(p.vertices) - 2, 1) for p in hero_obj.data.polygons)
     return {

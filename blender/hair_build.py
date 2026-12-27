@@ -46,7 +46,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import bake_maps
-import build_reference_mannequin as ref_builder
+import mesh_utils
 import rig_adapter
 
 
@@ -628,7 +628,7 @@ def _build_scalp_cap(
 
     # Matte dark root material matching hair color
     lr, lg, lb = _hex_to_linear_rgb(base_hex)
-    mat_cap = ref_builder.make_pbr_mat(
+    mat_cap = mesh_utils.make_pbr_mat(
         "Hair_ScalpCap_Mat",
         (lr * 0.72, lg * 0.72, lb * 0.72, 1.0),
         metallic=0.0,
@@ -1265,13 +1265,13 @@ def run_hair_build(
         bpy.ops.wm.save_as_mainfile(filepath=str(save_blend))
 
     # Export standalone rigged Hair GLB (Armature + Hair_ScalpCap + Hair_Cards)
-    ref_builder.export_selected_glb([rig, cap_obj, cards_obj], output_glb)
+    mesh_utils.export_selected_glb([rig, cap_obj, cards_obj], output_glb)
 
     # Optional merged preview/production GLB (Armature + Character meshes + Hair)
     merged_str = None
     if merged_output is not None:
         merged_objs = [rig] + char_meshes + [cap_obj, cards_obj]
-        ref_builder.export_selected_glb(merged_objs, merged_output)
+        mesh_utils.export_selected_glb(merged_objs, merged_output)
         merged_str = str(merged_output)
 
     cap_tris = sum(max(len(p.vertices) - 2, 1) for p in cap_obj.data.polygons)

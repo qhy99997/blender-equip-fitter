@@ -3,12 +3,11 @@ name: blender-equip-fitter
 description: >-
   Use when processing or auditing 3D characters, equipment, armor, hair, animations, or prop assets with local
   Blender 5.3 (C:\Users\12050\Documents\tools\blender-equip-fitter): non-destructive asset inspection, direct
-  likeness-preserving character rigging with wrist-only 5-finger hand swap (direct-rig), non-rigid MPFB2 topology
-  wrapping (character-wrap), layered hair cards & SpringBone rigging (hair-build), parametric MPFB2 mannequin
-  generation (gender/race/height/dual-layer eyes), cross-rig equipment calibration & armor rigging/splitting,
-  regional feature-preserving sculpt smoothing & 2-island UV prep, Cycles high-to-low cage PBR map baking,
-  multi-preset studio QA rendering, Godot AnimationLibrary sanitization, dynamic skinning & mirror symmetry
-  auditing (rig-audit), and frame-by-frame animation motion-curve auditing (anim-audit).
+  likeness-preserving character rigging with wrist-only 5-finger hand swap (direct-rig), layered hair cards &
+  SpringBone rigging (hair-build), cross-rig equipment calibration & armor rigging/splitting, regional
+  feature-preserving sculpt smoothing & 2-island UV prep, Cycles high-to-low cage PBR map baking, multi-preset
+  studio QA rendering, Godot AnimationLibrary sanitization, dynamic skinning & mirror symmetry auditing
+  (rig-audit), and frame-by-frame animation motion-curve auditing (anim-audit).
 ---
 
 # Blender 5.3 Asset Workstation CLI Reference (`C:\Users\12050\Documents\tools\blender-equip-fitter`)
@@ -58,35 +57,6 @@ python ...\equip_fitter.py direct-rig `
   [--height <METERS>] `
   [--target-tris 52000] `
   [--no-swap-hands] `
-  [--save-blend "<OUT.blend>"]
-```
-
-### `character-wrap` — Non-Rigid Topology Wrapper, Dual-Layer Eyes & Bake Finalizer
-Wrap an animation-ready all-quad MPFB2 53-bone basemesh onto high-detail bald-head (`--head-source`) and/or full-body (`--body-source`) sculpts with facial landmark registration (IPD, nose, lips, ears), eyelid/oral/hand/foot protection, seated dual-layer eyes (`LeftEye`/`RightEye`), pose-matched Cycles baking, and `Head`/`Body` neck-seam harmonization.
-```pwsh
-python ...\equip_fitter.py character-wrap `
-  --head-source "<HEAD_SCULPT.glb>" `
-  --body-source "<BODY_SCULPT.glb>" `
-  --output "<WRAPPED_HERO.glb>" `
-  [--gender male|female] [--race asian|caucasian|african|balanced] [--height <METERS>] `
-  [--bake-res 2048|4096] [--bake-device auto|gpu|cpu] [--skip-bake] `
-  [--finalize-blend "<SCENE.blend>" --head-maps-dir "<DIR>" --body-maps-dir "<DIR>"] `
-  [--save-blend "<OUT.blend>"]
-```
-
-### `build-ref` — Parametric MPFB2 Humanoid Reference Builder
-Generate a rigged MPFB2 humanoid base with dynamic bone-weight head separation, optional dual-layer realistic eyeballs (`Eyes` rigged to `LeftEye`/`RightEye` under `head`), and optional UV armor templates.
-```pwsh
-python ...\equip_fitter.py build-ref `
-  --out-dir "<DIR>" `
-  [--out-name "<FILE.glb>"] `
-  [--gender male|female] `
-  [--race asian|caucasian|african|balanced] `
-  [--height <METERS>] `
-  [--muscle <0..1>] [--weight <0..1>] [--age <0..1>] [--cupsize <0..1>] `
-  [--with-eyes] `
-  [--material-mode auto|studio_clay|natural_skin] `
-  [--no-templates] `
   [--save-blend "<OUT.blend>"]
 ```
 
@@ -227,7 +197,7 @@ python ...\equip_fitter.py qa-brief `
 
 ## 3. Production & QA Guardrails
 
-- **Rigging full-body characters (`direct-rig` vs `character-wrap`)**: Prefer `direct-rig` when the source mesh already has strong facial likeness and clean baked PBR textures (`--target-tris` around `48000–55000` preserves head/face fidelity while keeping body budgets lean). Use `character-wrap` when clean quad facial topology and rigged dual-layer eyes are required.
+- **Rigging full-body characters (`direct-rig`)**: Rig source meshes directly with `direct-rig` to preserve original facial likeness and baked PBR textures (`--target-tris` around `48000–55000` preserves head/face fidelity while keeping body budgets lean).
 - **Dense high-poly remeshing (>200k faces)**: Use `smooth-sculpt` (uniform volume-preserving `voxel_remesh` + regional smooth) rather than running `QuadriFlow` directly on raw 1M+ face meshes. Slice bust bases cleanly with `--bottom-slice-frac 0.11` (keep within `0.10–0.12`) to prevent thin-rim voxel pinholes.
 - **Watertightness checks on UV-mapped `.glb` files**: Gate on `welded_non_manifold_edges == 0` in `inspect` output. Raw `non_manifold_edges` reflects normal glTF 2.0 vertex splitting along UV seams (`2 × uv_seam_edges`).
 - **Dynamic skinning verification (`rig-audit`)**:

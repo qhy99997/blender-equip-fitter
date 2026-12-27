@@ -18,16 +18,15 @@ C:\Users\12050\Documents\tools\blender-equip-fitter\
 ├── skill\
 │   └── SKILL.md                       # Canonical skill mirror
 ├── assets\
-│   ├── standard_humanoid_ref.glb      # 1.80m MPFB2 (CC0) humanoid reference + 53-bone GameEngine rig
+│   ├── standard_humanoid_ref.glb      # 1.80m CC0 humanoid reference + 53-bone GameEngine rig
 │   ├── mannequin_spec.json            # Directional Idle & Attack_Swing pose + socket/hide-submesh spec
 │   └── armor_{light,medium,heavy}_template.glb
 ├── blender\
-│   ├── rig_adapter.py                 # Cross-skeleton RigAdapter (Godot, MPFB2, CC4/CC5, UE, Mixamo, Rigify)
+│   ├── mesh_utils.py                  # Shared PBR material & glTF GLB export helpers
+│   ├── rig_adapter.py                 # Cross-skeleton RigAdapter (Godot, GameEngine, CC4/CC5, UE, Mixamo, Rigify)
 │   ├── audit_common.py                # Shared asset loading, Slotted Actions, UV-seam Topology & PNG plotting
 │   ├── inspect_asset.py               # Non-destructive mesh/rig/UV/material/manifold/FK inspector
 │   ├── direct_rig.py                  # Direct likeness-preserving character rigger + wrist 5-finger hand swap
-│   ├── character_wrap.py              # Non-rigid facial/body topology wrapper, dual-layer eyes & bake finalizer
-│   ├── build_reference_mannequin.py   # Parametric MPFB2 humanoid & dual-layer eye generator
 │   ├── hair_build.py                  # Layered V-arch Hair Cards, Scalp Cap, 2K Strand Atlas & SpringBone builder
 │   ├── fit_equipment.py               # Cross-rig equipment calibration, armor rigging/splitting & wear-test
 │   ├── smooth_sculpt.py               # Regional feature-preserving voxel sculpt smoother & 2-island UV prep
@@ -37,7 +36,7 @@ C:\Users\12050\Documents\tools\blender-equip-fitter\
 │   ├── rig_audit.py                   # Dynamic skinning, weight island, across-joint, mirror & regression auditor
 │   └── anim_audit.py                  # Frame-by-frame motion-curve auditor (foot slide, loop seam, joint/skin jerk)
 ├── client\
-│   └── equip_fitter.py                # Unified CLI (13 subcommands + params + qa-brief)
+│   └── equip_fitter.py                # Unified CLI (11 subcommands + params + qa-brief)
 ├── tests\
 │   └── test_blender_tools.py          # End-to-end headless Blender 5.3 integration test suite
 └── samples\                           # Verified sample fitted assets and QA sheets
@@ -117,15 +116,12 @@ python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.p
   --socket-json C:\Users\12050\Documents\tools\blender-equip-fitter\samples\iron_runeblade_fitted_socket.json `
   --concept C:\Users\12050\Documents\tools\colab-comfy3d\samples\test_sword_concept.jpg
 
-# 3. Rebuild reference mannequin & 3 rigged UV armor templates (only if customized)
-python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py build-ref
-
-# 4. Run dynamic skinning, weight hygiene, mirror & stress-pose audit with hotspot sheets
+# 3. Run dynamic skinning, weight hygiene, mirror & stress-pose audit with hotspot sheets
 python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py rig-audit `
   --input C:\Users\12050\Documents\tools\blender-equip-fitter\assets\standard_humanoid_ref.glb `
   --checks all --shots 4 --out-dir C:\Users\12050\Documents\tools\blender-equip-fitter\samples\rig_audit_out
 
-# 5. Audit motion curves, foot slide, loop seam & joint jerk on an AnimationLibrary GLB
+# 4. Audit motion curves, foot slide, loop seam & joint jerk on an AnimationLibrary GLB
 python C:\Users\12050\Documents\tools\blender-equip-fitter\client\equip_fitter.py anim-audit `
   --input <ANIM_LIBRARY.glb> --out-dir <MOTION_AUDIT_DIR>
 ```
