@@ -226,7 +226,7 @@ python ...\equip_fitter.py qa-brief `
 
 ## 3. Production & QA Guardrails
 
-- **Rigging full-body characters (`direct-rig`)**: Rig source meshes directly with `direct-rig` to preserve original facial likeness and baked PBR textures (`--target-tris` around `48000–55000` preserves head/face fidelity while keeping body budgets lean).
+- **Rigging full-body characters (`direct-rig`)**: Verify the source mesh has clean underarm and inner-thigh separation (run `smooth-sculpt --mode organic` first if minor underarm lumps remain), then rig directly with `direct-rig` to preserve original facial likeness, 5-finger hands, and baked PBR textures (`--target-tris` around `48000–55000` preserves head/face fidelity while keeping body budgets lean). If `rig-audit` still flags elevated cross-joint weight leaks or axillary drag, refine weights in place via cloud `colab-rig` `mode="skin_only"` without altering the 53-bone skeleton.
 - **Dense high-poly remeshing (>200k faces)**: Use `smooth-sculpt` (uniform volume-preserving `voxel_remesh` + regional smooth) rather than running `QuadriFlow` directly on raw 1M+ face meshes. Slice bust bases cleanly with `--bottom-slice-frac 0.11` (keep within `0.10–0.12`) to prevent thin-rim voxel pinholes.
 - **Watertightness checks on UV-mapped `.glb` files**: Gate on `welded_non_manifold_edges == 0` in `inspect` output. Raw `non_manifold_edges` reflects normal glTF 2.0 vertex splitting along UV seams (`2 × uv_seam_edges`).
 - **Dynamic skinning verification (`rig-audit`)**:
