@@ -9,6 +9,7 @@ orphan IK / FK foot validation across:
   - ue_mannequin (UE4/UE5 Mannequin SKM_Manny / Quinn)
   - cc4_cc5 (Character Creator 4/5 CC_Base_*)
   - mixamo (mixamorig:*)
+  - vroid (VRM / VRoid Hub J_Bip_*)
   - rigify (DEF-*)
 """
 
@@ -26,100 +27,100 @@ from mathutils import Euler, Quaternion, Vector
 # candidate bone names across all supported rig ecosystems.
 CANONICAL_BONE_ALIASES: dict[str, list[str]] = {
     "Root": [
-        "Root", "root", "CC_Base_BoneRoot", "RL_BoneRoot", "mixamorig:Root", "Armature",
+        "Root", "root", "CC_Base_BoneRoot", "RL_BoneRoot", "mixamorig:Root", "J_Bip_C_Root", "Armature",
     ],
     "Hips": [
         "Hips", "hips", "pelvis", "Pelvis", "CC_Base_Hip", "CC_Base_Pelvis",
-        "mixamorig:Hips", "DEF-spine", "Body",
+        "mixamorig:Hips", "J_Bip_C_Hips", "DEF-spine", "Body",
     ],
     "Spine": [
         "Spine", "spine", "spine_01", "Abdomen", "CC_Base_Waist",
-        "mixamorig:Spine", "DEF-spine.001",
+        "mixamorig:Spine", "J_Bip_C_Spine", "DEF-spine.001",
     ],
     "Chest": [
         "Chest", "chest", "spine_02", "Torso", "CC_Base_Spine01",
-        "mixamorig:Spine1", "DEF-spine.002",
+        "mixamorig:Spine1", "J_Bip_C_Chest", "DEF-spine.002",
     ],
     "UpperChest": [
         "UpperChest", "upper_chest", "spine_03", "spine_05", "spine_04", "Chest", "chest",
-        "CC_Base_Spine02", "mixamorig:Spine2", "DEF-spine.003",
+        "CC_Base_Spine02", "mixamorig:Spine2", "J_Bip_C_UpperChest", "DEF-spine.003",
     ],
     "Neck": [
         "Neck", "neck", "neck_01", "neck_02", "CC_Base_NeckTwist01", "CC_Base_Neck",
-        "mixamorig:Neck", "DEF-spine.004", "DEF-neck",
+        "mixamorig:Neck", "J_Bip_C_Neck", "DEF-spine.004", "DEF-neck",
     ],
     "Head": [
-        "Head", "head", "CC_Base_Head", "mixamorig:Head", "DEF-spine.006", "DEF-head",
+        "Head", "head", "CC_Base_Head", "mixamorig:Head", "J_Bip_C_Head", "DEF-spine.006", "DEF-head",
     ],
     "LeftEye": [
-        "LeftEye", "eye_l", "Eye.L", "Eye_L", "CC_Base_L_Eye", "mixamorig:LeftEye", "DEF-eye.L",
+        "LeftEye", "eye_l", "Eye.L", "Eye_L", "CC_Base_L_Eye", "mixamorig:LeftEye", "J_Adj_L_FaceEye", "DEF-eye.L",
     ],
     "RightEye": [
-        "RightEye", "eye_r", "Eye.R", "Eye_R", "CC_Base_R_Eye", "mixamorig:RightEye", "DEF-eye.R",
+        "RightEye", "eye_r", "Eye.R", "Eye_R", "CC_Base_R_Eye", "mixamorig:RightEye", "J_Adj_R_FaceEye", "DEF-eye.R",
     ],
     "LeftShoulder": [
         "LeftShoulder", "Shoulder.L", "shoulder_l", "clavicle_l", "Clavicle_L",
-        "CC_Base_L_Clavicle", "mixamorig:LeftShoulder", "DEF-shoulder.L",
+        "CC_Base_L_Clavicle", "mixamorig:LeftShoulder", "J_Bip_L_Shoulder", "DEF-shoulder.L",
     ],
     "RightShoulder": [
         "RightShoulder", "Shoulder.R", "shoulder_r", "clavicle_r", "Clavicle_R",
-        "CC_Base_R_Clavicle", "mixamorig:RightShoulder", "DEF-shoulder.R",
+        "CC_Base_R_Clavicle", "mixamorig:RightShoulder", "J_Bip_R_Shoulder", "DEF-shoulder.R",
     ],
     "LeftUpperArm": [
         "LeftUpperArm", "UpperArm.L", "UpperArm_L", "upperarm_l", "upper_arm_l",
-        "CC_Base_L_Upperarm", "mixamorig:LeftArm", "DEF-upper_arm.L",
+        "CC_Base_L_Upperarm", "mixamorig:LeftArm", "J_Bip_L_UpperArm", "DEF-upper_arm.L",
     ],
     "RightUpperArm": [
         "RightUpperArm", "UpperArm.R", "UpperArm_R", "upperarm_r", "upper_arm_r",
-        "CC_Base_R_Upperarm", "mixamorig:RightArm", "DEF-upper_arm.R",
+        "CC_Base_R_Upperarm", "mixamorig:RightArm", "J_Bip_R_UpperArm", "DEF-upper_arm.R",
     ],
     "LeftLowerArm": [
         "LeftLowerArm", "LowerArm.L", "LowerArm_L", "lowerarm_l", "Forearm_L", "forearm_l",
-        "CC_Base_L_Forearm", "mixamorig:LeftForeArm", "DEF-forearm.L",
+        "CC_Base_L_Forearm", "mixamorig:LeftForeArm", "J_Bip_L_LowerArm", "DEF-forearm.L",
     ],
     "RightLowerArm": [
         "RightLowerArm", "LowerArm.R", "LowerArm_R", "lowerarm_r", "Forearm_R", "forearm_r",
-        "CC_Base_R_Forearm", "mixamorig:RightForeArm", "DEF-forearm.R",
+        "CC_Base_R_Forearm", "mixamorig:RightForeArm", "J_Bip_R_LowerArm", "DEF-forearm.R",
     ],
     "LeftHand": [
         "LeftHand", "Hand.L", "Hand_L", "hand_l", "Wrist.L", "wrist_l",
-        "CC_Base_L_Hand", "mixamorig:LeftHand", "DEF-hand.L",
+        "CC_Base_L_Hand", "mixamorig:LeftHand", "J_Bip_L_Hand", "DEF-hand.L",
     ],
     "RightHand": [
         "RightHand", "Hand.R", "Hand_R", "hand_r", "Wrist.R", "wrist_r",
-        "CC_Base_R_Hand", "mixamorig:RightHand", "DEF-hand.R",
+        "CC_Base_R_Hand", "mixamorig:RightHand", "J_Bip_R_Hand", "DEF-hand.R",
     ],
     "LeftUpperLeg": [
         "LeftUpperLeg", "UpperLeg.L", "UpperLeg_L", "thigh_l", "Thigh_L",
-        "CC_Base_L_Thigh", "mixamorig:LeftUpLeg", "DEF-thigh.L",
+        "CC_Base_L_Thigh", "mixamorig:LeftUpLeg", "J_Bip_L_UpperLeg", "DEF-thigh.L",
     ],
     "RightUpperLeg": [
         "RightUpperLeg", "UpperLeg.R", "UpperLeg_R", "thigh_r", "Thigh_R",
-        "CC_Base_R_Thigh", "mixamorig:RightUpLeg", "DEF-thigh.R",
+        "CC_Base_R_Thigh", "mixamorig:RightUpLeg", "J_Bip_R_UpperLeg", "DEF-thigh.R",
     ],
     "LeftLowerLeg": [
         "LeftLowerLeg", "LowerLeg.L", "LowerLeg_L", "calf_l", "Calf_L", "shin_l",
-        "CC_Base_L_Calf", "mixamorig:LeftLeg", "DEF-shin.L",
+        "CC_Base_L_Calf", "mixamorig:LeftLeg", "J_Bip_L_LowerLeg", "DEF-shin.L",
     ],
     "RightLowerLeg": [
         "RightLowerLeg", "LowerLeg.R", "LowerLeg_R", "calf_r", "Calf_R", "shin_r",
-        "CC_Base_R_Calf", "mixamorig:RightLeg", "DEF-shin.R",
+        "CC_Base_R_Calf", "mixamorig:RightLeg", "J_Bip_R_LowerLeg", "DEF-shin.R",
     ],
     "LeftFoot": [
         "LeftFoot", "Foot.L", "Foot_L", "foot_l", "CC_Base_L_Foot",
-        "mixamorig:LeftFoot", "DEF-foot.L",
+        "mixamorig:LeftFoot", "J_Bip_L_Foot", "DEF-foot.L",
     ],
     "RightFoot": [
         "RightFoot", "Foot.R", "Foot_R", "foot_r", "CC_Base_R_Foot",
-        "mixamorig:RightFoot", "DEF-foot.R",
+        "mixamorig:RightFoot", "J_Bip_R_Foot", "DEF-foot.R",
     ],
     "LeftToes": [
         "LeftToes", "Toes.L", "Toe.L", "ball_l", "toe_l", "CC_Base_L_ToeBase",
-        "mixamorig:LeftToeBase", "DEF-toe.L",
+        "mixamorig:LeftToeBase", "J_Bip_L_ToeBase", "DEF-toe.L",
     ],
     "RightToes": [
         "RightToes", "Toes.R", "Toe.R", "ball_r", "toe_r", "CC_Base_R_ToeBase",
-        "mixamorig:RightToeBase", "DEF-toe.R",
+        "mixamorig:RightToeBase", "J_Bip_R_ToeBase", "DEF-toe.R",
     ],
 }
 
@@ -147,6 +148,7 @@ for _side_cap, _side_low, _side_dot, _side_cc in (("Left", "l", "L", "L"), ("Rig
                 f"{_q_name}{_q_seg}.{_side_dot}",
                 f"CC_Base_{_side_cc}_{_cc_name}{_cc_seg}",
                 f"mixamorig:{_side_cap}Hand{_g_name if _g_name != 'Little' else 'Pinky'}{_q_seg}",
+                f"J_Bip_{_side_cc}_{_g_name}{_q_seg}",
                 f"DEF-{_rigify_name}.{_rig_seg}.{_side_dot}",
             ]
             if _g_name == "Thumb" and _seg_idx == 0:
@@ -170,6 +172,159 @@ _ALIAS_TO_CANONICAL["spine_02"] = "Chest"
 _ALIAS_TO_CANONICAL["spine_01"] = "Spine"
 _ALIAS_TO_CANONICAL["pelvis"] = "Hips"
 _ALIAS_TO_CANONICAL["hips"] = "Hips"
+_ALIAS_TO_CANONICAL["j_bip_c_chest"] = "Chest"
+_ALIAS_TO_CANONICAL["j_bip_c_upperchest"] = "UpperChest"
+
+# Target bone naming tables for skeleton normalization (`mpfb_game_engine` 53-bone & `godot_humanoid`)
+PROFILE_BONE_NAMES: dict[str, dict[str, str]] = {
+    "mpfb_game_engine": {
+        "Root": "Root",
+        "Hips": "pelvis",
+        "Spine": "spine_01",
+        "Chest": "spine_02",
+        "UpperChest": "spine_03",
+        "Neck": "neck_01",
+        "Head": "head",
+        "LeftEye": "eye_l",
+        "RightEye": "eye_r",
+        "LeftShoulder": "clavicle_l",
+        "RightShoulder": "clavicle_r",
+        "LeftUpperArm": "upperarm_l",
+        "RightUpperArm": "upperarm_r",
+        "LeftLowerArm": "lowerarm_l",
+        "RightLowerArm": "lowerarm_r",
+        "LeftHand": "hand_l",
+        "RightHand": "hand_r",
+        "LeftUpperLeg": "thigh_l",
+        "RightUpperLeg": "thigh_r",
+        "LeftLowerLeg": "calf_l",
+        "RightLowerLeg": "calf_r",
+        "LeftFoot": "foot_l",
+        "RightFoot": "foot_r",
+        "LeftToes": "ball_l",
+        "RightToes": "ball_r",
+    },
+    "godot_humanoid": {
+        "Root": "Root",
+        "Hips": "Hips",
+        "Spine": "Spine",
+        "Chest": "Chest",
+        "UpperChest": "UpperChest",
+        "Neck": "Neck",
+        "Head": "Head",
+        "LeftEye": "LeftEye",
+        "RightEye": "RightEye",
+        "LeftShoulder": "LeftShoulder",
+        "RightShoulder": "RightShoulder",
+        "LeftUpperArm": "LeftUpperArm",
+        "RightUpperArm": "RightUpperArm",
+        "LeftLowerArm": "LeftLowerArm",
+        "RightLowerArm": "RightLowerArm",
+        "LeftHand": "LeftHand",
+        "RightHand": "RightHand",
+        "LeftUpperLeg": "LeftUpperLeg",
+        "RightUpperLeg": "RightUpperLeg",
+        "LeftLowerLeg": "LeftLowerLeg",
+        "RightLowerLeg": "RightLowerLeg",
+        "LeftFoot": "LeftFoot",
+        "RightFoot": "RightFoot",
+        "LeftToes": "LeftToes",
+        "RightToes": "RightToes",
+    },
+}
+for _side_cap, _side_low in (("Left", "l"), ("Right", "r")):
+    for _g_name, _mpfb_name, *_ in _FINGER_SPECS:
+        for _g_seg, _mpfb_seg, *_ in _SEG_NAMES:
+            _role = f"{_side_cap}{_g_name}{_g_seg}"
+            PROFILE_BONE_NAMES["mpfb_game_engine"][_role] = f"{_mpfb_name}_{_mpfb_seg}_{_side_low}"
+            PROFILE_BONE_NAMES["godot_humanoid"][_role] = _role
+
+# Morphology A 8-region semantic body submesh names (shared across partition-body, rig-normalize, direct-rig, fit)
+SEMANTIC_BODY_SUBMESHES: tuple[str, ...] = (
+    "Head",
+    "Body_Torso",
+    "Body_UpperArms",
+    "Body_Forearms",
+    "Body_Hands",
+    "Body_Thighs",
+    "Body_Calves",
+    "Body_Feet",
+)
+SEMANTIC_BODY_NON_HEAD: tuple[str, ...] = tuple(n for n in SEMANTIC_BODY_SUBMESHES if n != "Head")
+
+
+def is_semantic_body_partition(mesh_names: list[str] | set[str]) -> bool:
+    """Return True when a character mannequin uses Morphology A semantic `Body_*` submeshes."""
+    names = set(mesh_names)
+    matches = sum(1 for n in SEMANTIC_BODY_NON_HEAD if n in names)
+    return matches >= 3
+
+
+def classify_bone_to_body_region(
+    bone_name: str,
+    *,
+    poly_z: float | None = None,
+    pelvis_split_z: float | None = None,
+) -> str | None:
+    """
+    Map a skeleton bone to one of the 8 Morphology A semantic body regions:
+      Head (head + neck -> seam sits at neck base / collarbone line),
+      Body_Torso, Body_UpperArms, Body_Forearms, Body_Hands,
+      Body_Thighs, Body_Calves, Body_Feet.
+    Returns None for non-deforming Root/helper bones.
+    """
+    if not bone_name:
+        return None
+    canon = canonicalize_role_name(bone_name)
+    if canon == "Root":
+        return None
+    if canon in ("Head", "Neck", "LeftEye", "RightEye"):
+        return "Head"
+    if canon in ("Spine", "Chest", "UpperChest", "LeftShoulder", "RightShoulder"):
+        return "Body_Torso"
+    if canon == "Hips":
+        if poly_z is not None and pelvis_split_z is not None:
+            return "Body_Torso" if poly_z >= pelvis_split_z else "Body_Thighs"
+        return "Body_Torso"
+    if canon in ("LeftUpperArm", "RightUpperArm"):
+        return "Body_UpperArms"
+    if canon in ("LeftLowerArm", "RightLowerArm"):
+        return "Body_Forearms"
+    if canon in ("LeftHand", "RightHand"):
+        return "Body_Hands"
+    if canon and any(f in canon for f in ("Thumb", "Index", "Middle", "Ring", "Little", "Pinky")):
+        return "Body_Hands"
+    if canon in ("LeftUpperLeg", "RightUpperLeg"):
+        return "Body_Thighs"
+    if canon in ("LeftLowerLeg", "RightLowerLeg"):
+        return "Body_Calves"
+    if canon in ("LeftFoot", "RightFoot", "LeftToes", "RightToes"):
+        return "Body_Feet"
+
+    low = re.sub(r"^(mixamorig:|cc_base_|rl_|j_bip_[clr]_|j_adj_[clr]_|def-|org-|mch-)", "", bone_name.strip().lower())
+    if low in ("root", "boneroot", "armature"):
+        return None
+    if any(tok in low for tok in ("head", "neck", "jaw", "eye", "ear", "chin")):
+        return "Head"
+    if any(tok in low for tok in ("thumb", "index", "middle", "ring", "pinky", "little", "finger", "metacarpal", "carpal", "hand", "wrist")):
+        return "Body_Hands"
+    if any(tok in low for tok in ("forearm", "lowerarm", "lower_arm")):
+        return "Body_Forearms"
+    if any(tok in low for tok in ("upperarm", "upper_arm")):
+        return "Body_UpperArms"
+    if any(tok in low for tok in ("foot", "toe", "ball", "ankle", "heel")):
+        return "Body_Feet"
+    if any(tok in low for tok in ("calf", "shin", "lowerleg", "lower_leg")):
+        return "Body_Calves"
+    if any(tok in low for tok in ("thigh", "upperleg", "upper_leg", "upleg")):
+        return "Body_Thighs"
+    if any(tok in low for tok in ("pelvis", "hips", "hip")):
+        if poly_z is not None and pelvis_split_z is not None:
+            return "Body_Torso" if poly_z >= pelvis_split_z else "Body_Thighs"
+        return "Body_Torso"
+    if any(tok in low for tok in ("spine", "chest", "torso", "abdomen", "waist", "clavicle", "shoulder")):
+        return "Body_Torso"
+    return None
 
 
 def canonicalize_role_name(role_or_bone: str) -> str | None:
@@ -195,13 +350,15 @@ def detect_rig_profile(arm_obj: bpy.types.Object) -> str:
     """
     Identify the rig ecosystem of a Blender armature object.
     Returns one of:
-      'godot_humanoid', 'mpfb_game_engine', 'ue_mannequin', 'cc4_cc5', 'mixamo', 'rigify', 'unknown'
+      'godot_humanoid', 'mpfb_game_engine', 'ue_mannequin', 'cc4_cc5', 'mixamo', 'vroid', 'rigify', 'unknown'
     """
     if arm_obj is None or arm_obj.type != "ARMATURE":
         return "unknown"
     names = {b.name for b in arm_obj.data.bones}
     low_names = {n.lower() for n in names}
 
+    if any(n.startswith("J_Bip_") for n in names):
+        return "vroid"
     if any(n.startswith("mixamorig") for n in names):
         return "mixamo"
     if any(n.startswith("CC_Base_") or n.startswith("RL_") for n in names):

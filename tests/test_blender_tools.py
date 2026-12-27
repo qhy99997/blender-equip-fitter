@@ -78,12 +78,13 @@ class TestBlenderEquipFitter(unittest.TestCase):
         self.assertEqual(reg["tool"], "blender-equip-fitter")
         for sub in (
             "inspect", "fit", "bake", "render-qa", "smooth-sculpt",
-            "direct-rig", "hair-build", "anim-prep", "rig-audit", "anim-audit",
+            "direct-rig", "rig-normalize", "partition-body",
+            "hair-build", "anim-prep", "rig-audit", "anim-audit",
         ):
             self.assertIn(sub, reg["subcommands"])
         self.assertNotIn("character-wrap", reg["subcommands"])
         self.assertNotIn("build-ref", reg["subcommands"])
-        for profile in ("godot_humanoid", "mpfb_game_engine", "cc4_cc5", "ue_mannequin", "mixamo", "rigify"):
+        for profile in ("godot_humanoid", "mpfb_game_engine", "cc4_cc5", "ue_mannequin", "mixamo", "vroid", "rigify"):
             self.assertIn(profile, reg["supported_rig_profiles"])
 
         for tmpl in ("equipment", "character", "animation", "rig_audit"):
@@ -835,6 +836,343 @@ class TestBlenderEquipFitter(unittest.TestCase):
         self.assertTrue(res_cmp["ok"])
         self.assertEqual(len(res_cmp["comparison"]), 1)
         self.assertEqual(res_cmp["comparison"][0]["clip"], "SlideTest")
+
+    def test_12_vroid_profile_rig_normalize_and_8region_seamless_partition(self) -> None:
+        vroid_in_glb = TMP_DIR / "synth_vroid_character.glb"
+        norm_out_glb = TMP_DIR / "synth_vroid_normalized_8part.glb"
+        norm_out_blend = TMP_DIR / "synth_vroid_normalized_8part.blend"
+
+        # Synthesize a rigged VRoid (J_Bip_*) humanoid GLB with packed PBR texture + UV,
+        # rotated 180 deg (+Y facing), lifted +0.35m, scaled to 1.50m, with >4 weights & tiny noise injected
+        run_blender_expr(
+            "import bpy, math, numpy as np\n"
+            "from mathutils import Euler, Matrix, Vector\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{REF_MANNEQUIN_GLB}')\n"
+            "arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')\n"
+            "for o in list(bpy.data.objects):\n"
+            "    if o.type == 'MESH' and o.name == 'Eyes':\n"
+            "        bpy.data.objects.remove(o, do_unlink=True)\n"
+            "meshes = [o for o in bpy.data.objects if o.type == 'MESH' and o.name in ('Body', 'Head')]\n"
+            "bpy.ops.object.select_all(action='DESELECT')\n"
+            "for m in meshes: m.select_set(True)\n"
+            "bpy.context.view_layer.objects.active = meshes[0]\n"
+            "if len(meshes) > 1: bpy.ops.object.join()\n"
+            "body = bpy.context.active_object; body.name = 'VRoidBody'\n"
+            # Attach a real packed 32x32 PBR texture so texture preservation is verified end-to-end
+            "mat = bpy.data.materials.new('VRoidSkinMat'); mat.use_nodes = True\n"
+            "nt = mat.node_tree\n"
+            "bsdf = next(n for n in nt.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled')\n"
+            "img = bpy.data.images.new('VRoidAlbedo', width=32, height=32, alpha=False)\n"
+            "arr = np.full((32, 32, 4), [0.78, 0.62, 0.52, 1.0], dtype=np.float32)\n"
+            "img.pixels.foreach_set(arr.ravel()); img.pack()\n"
+            "tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = img\n"
+            "nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])\n"
+            "body.data.materials.clear(); body.data.materials.append(mat)\n"
+            # Rename MPFB2 bones & vertex groups to VRoid J_Bip_* standard
+            "mpfb_to_vroid = {\n"
+            "    'pelvis': 'J_Bip_C_Hips', 'spine_01': 'J_Bip_C_Spine', 'spine_02': 'J_Bip_C_Chest',\n"
+            "    'spine_03': 'J_Bip_C_UpperChest', 'neck_01': 'J_Bip_C_Neck', 'head': 'J_Bip_C_Head',\n"
+            "    'clavicle_l': 'J_Bip_L_Shoulder', 'upperarm_l': 'J_Bip_L_UpperArm',\n"
+            "    'lowerarm_l': 'J_Bip_L_LowerArm', 'hand_l': 'J_Bip_L_Hand',\n"
+            "    'clavicle_r': 'J_Bip_R_Shoulder', 'upperarm_r': 'J_Bip_R_UpperArm',\n"
+            "    'lowerarm_r': 'J_Bip_R_LowerArm', 'hand_r': 'J_Bip_R_Hand',\n"
+            "    'thigh_l': 'J_Bip_L_UpperLeg', 'calf_l': 'J_Bip_L_LowerLeg',\n"
+            "    'foot_l': 'J_Bip_L_Foot', 'ball_l': 'J_Bip_L_ToeBase',\n"
+            "    'thigh_r': 'J_Bip_R_UpperLeg', 'calf_r': 'J_Bip_R_LowerLeg',\n"
+            "    'foot_r': 'J_Bip_R_Foot', 'ball_r': 'J_Bip_R_ToeBase',\n"
+            "}\n"
+            "for side_l, side_u in (('l', 'L'), ('r', 'R')):\n"
+            "    for m_f, v_f in (('thumb','Thumb'),('index','Index'),('middle','Middle'),('ring','Ring'),('pinky','Little')):\n"
+            "        for seg_m, seg_v in (('01','1'),('02','2'),('03','3')):\n"
+            "            mpfb_to_vroid[f'{m_f}_{seg_m}_{side_l}'] = f'J_Bip_{side_u}_{v_f}{seg_v}'\n"
+            "bpy.ops.object.select_all(action='DESELECT'); arm.select_set(True)\n"
+            "bpy.context.view_layer.objects.active = arm\n"
+            "bpy.ops.object.mode_set(mode='EDIT')\n"
+            "if 'Root' in arm.data.edit_bones: arm.data.edit_bones.remove(arm.data.edit_bones['Root'])\n"
+            "for old, new in mpfb_to_vroid.items():\n"
+            "    if old in arm.data.edit_bones: arm.data.edit_bones[old].name = new\n"
+            "bpy.ops.object.mode_set(mode='OBJECT')\n"
+            "for old, new in mpfb_to_vroid.items():\n"
+            "    vg = body.vertex_groups.get(old)\n"
+            "    if vg: vg.name = new\n"
+            # Inject 6 torso influences & tiny noise (<1e-4) on interior torso vertices to test weight cleanup
+            "extra_vgs = [body.vertex_groups[n] for n in ('J_Bip_C_Hips','J_Bip_C_Spine','J_Bip_C_Chest','J_Bip_C_UpperChest','J_Bip_L_Shoulder','J_Bip_R_Shoulder')]\n"
+            "torso_vs = [v.index for v in body.data.vertices if 1.15 < v.co.z < 1.30 and abs(v.co.x) < 0.08][:25]\n"
+            "for vi in torso_vs:\n"
+            "    for k, vg in enumerate(extra_vgs):\n"
+            "        vg.add([vi], 0.00002 if k == 5 else 0.25 / (k + 1), 'REPLACE')\n"
+            # Transform armature: flip 180 deg (+Y facing), lift +0.35m, scale 1.50/1.80
+            "arm.rotation_mode = 'QUATERNION'\n"
+            "arm.rotation_quaternion = Euler((0.0, 0.0, math.pi), 'XYZ').to_quaternion()\n"
+            "arm.scale = (1.50 / 1.80, 1.50 / 1.80, 1.50 / 1.80)\n"
+            "arm.location = (0.20, -0.15, 0.35)\n"
+            "bpy.context.view_layer.update()\n"
+            f"bpy.ops.export_scene.gltf(filepath=r'{vroid_in_glb}', export_format='GLB', export_skins=True, export_all_influences=True)\n"
+        )
+
+        # 1. Inspect detects `vroid` profile cleanly
+        ins_vr = run_cli("inspect", "--input", str(vroid_in_glb))
+        self.assertTrue(ins_vr["ok"])
+        self.assertEqual(ins_vr["rig_profile"], "vroid")
+        self.assertTrue(ins_vr["armature"]["fk_foot_check"]["left_fk_ok"])
+        self.assertTrue(ins_vr["armature"]["fk_foot_check"]["right_fk_ok"])
+
+        # 2. Run rig-normalize -> mpfb_game_engine + height 1.72m + 8-region seamless partition
+        res = run_cli(
+            "rig-normalize",
+            "--input", str(vroid_in_glb),
+            "--output", str(norm_out_glb),
+            "--target-profile", "mpfb_game_engine",
+            "--height", "1.72",
+            "--partition-body",
+            "--save-blend", str(norm_out_blend),
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(norm_out_glb.exists())
+        self.assertTrue(norm_out_blend.exists())
+        self.assertEqual(res["remap"]["source_profile"], "vroid")
+        self.assertEqual(res["remap"]["detected_after"], "mpfb_game_engine")
+        self.assertEqual(res["remap"]["mapping_method"], "profile_exact")
+        self.assertTrue(res["standardize"]["flipped_y"])
+        self.assertAlmostEqual(res["standardize"]["height_m"], 1.72, delta=0.01)
+        self.assertAlmostEqual(res["standardize"]["foot_sole_z_m"], 0.0, delta=0.01)
+        self.assertLessEqual(res["weights"]["max_influences_after"], 4)
+        self.assertGreater(res["weights"]["truncated_verts"], 0)
+        self.assertEqual(res["warnings"], [])
+
+        expected_8 = {
+            "Head", "Body_Torso", "Body_UpperArms", "Body_Forearms",
+            "Body_Hands", "Body_Thighs", "Body_Calves", "Body_Feet",
+        }
+        self.assertEqual(set(res["partition"]["submesh_names"]), expected_8)
+        self.assertGreater(res["partition"]["seam_normals"]["seam_pairs_checked"], 30)
+        # Blender 5.3 stores custom split normals in INT16_2D (clnor, 1 LSB ~ 9.6e-5 rad)
+        self.assertLess(res["partition"]["seam_normals"]["mean_normal_error"], 1e-4)
+        self.assertLess(res["partition"]["seam_normals"]["max_normal_error"], 6e-4)
+
+        # Verify Head cut sits at neck base / collarbone line (well below head bone center)
+        head_z_min = res["partition"]["regions"]["Head"]["z_min"]
+        torso_z_max = res["partition"]["regions"]["Body_Torso"]["z_max"]
+        self.assertLessEqual(head_z_min, torso_z_max + 0.03)
+
+        # 3. Independently re-import exported GLB in fresh Blender 5.3 & audit bones, UVs, textures, top-4, seam normals!
+        ins_out = run_cli("inspect", "--input", str(norm_out_glb))
+        self.assertTrue(ins_out["ok"])
+        self.assertEqual(ins_out["rig_profile"], "mpfb_game_engine")
+        self.assertAlmostEqual(ins_out["height_m"], 1.72, delta=0.015)
+        self.assertAlmostEqual(ins_out["foot_sole_z_m"], 0.0, delta=0.01)
+        self.assertEqual({m["name"] for m in ins_out["meshes"]}, expected_8)
+        for m in ins_out["meshes"]:
+            self.assertEqual(m["unweighted_verts"], 0)
+            self.assertGreaterEqual(len(m["uv_layers"]), 1)
+            self.assertGreaterEqual(len(m["materials"]), 1)
+            self.assertGreaterEqual(len(m["materials"][0]["textures"]), 1)
+
+        out_seam = run_blender_expr(
+            "import bpy, sys\n"
+            f"sys.path.insert(0, r'{ROOT_DIR / 'blender'}')\n"
+            "import rig_normalize\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{norm_out_glb}')\n"
+            "meshes = [o for o in bpy.data.objects if o.type == 'MESH']\n"
+            "max_inf = max(len([g for g in v.groups if g.weight > 1e-5]) for m in meshes for v in m.data.vertices)\n"
+            "sm = rig_normalize.compute_seam_normal_error(meshes)\n"
+            "print('REIMPORT_CHECK:', max_inf, sm['seam_pairs_checked'], sm['mean_normal_error'], sm['max_normal_error'])\n"
+            "assert max_inf <= 4, f'Expected <=4 influences, got {max_inf}'\n"
+            "assert sm['seam_pairs_checked'] > 30\n"
+            "assert sm['mean_normal_error'] < 2e-4, f'Seam mean normal drift after GLB roundtrip: {sm}'\n"
+            "assert sm['max_normal_error'] < 7e-4, f'Seam max normal drift after GLB roundtrip: {sm}'\n"
+        )
+        self.assertIn("REIMPORT_CHECK:", out_seam)
+
+    def test_13_rig_normalize_anonymous_topology_and_nonhumanoid_keep(self) -> None:
+        anon_in_glb = TMP_DIR / "synth_anon_humanoid.glb"
+        anon_out_glb = TMP_DIR / "synth_anon_normalized.glb"
+        quad_in_glb = TMP_DIR / "synth_quadruped.glb"
+        quad_out_glb = TMP_DIR / "synth_quadruped_keep.glb"
+
+        # Part A: Anonymous bone_0..N humanoid + secondary cape_01 bone
+        run_blender_expr(
+            "import bpy\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            "arm_d = bpy.data.armatures.new('AnonRig'); arm = bpy.data.objects.new('AnonRig', arm_d)\n"
+            "bpy.context.collection.objects.link(arm)\n"
+            "bpy.context.view_layer.objects.active = arm\n"
+            "bpy.ops.object.mode_set(mode='EDIT')\n"
+            "def ab(n, h, t, p=None):\n"
+            "    b = arm_d.edit_bones.new(n); b.head = h; b.tail = t\n"
+            "    if p: b.parent = p\n"
+            "    return b\n"
+            "b0 = ab('bone_0', (0,0,0.92), (0,0,1.05))\n"
+            "b1 = ab('bone_1', (0,0,1.05), (0,0,1.22), b0)\n"
+            "b2 = ab('bone_2', (0,0,1.22), (0,0,1.38), b1)\n"
+            "b3 = ab('bone_3', (0,0,1.38), (0,0,1.50), b2)\n"
+            "b4 = ab('bone_4', (0,0,1.50), (0,0,1.60), b3)\n"
+            "ab('bone_5', (0,0,1.60), (0,0,1.78), b4)\n"
+            "ab('cape_01', (0,0.10,1.42), (0,0.22,0.95), b3)\n"  # secondary cloth bone
+            "bl_cl = ab('bone_6', (0.04,0,1.45), (0.18,0,1.46), b3)\n"
+            "bl_ua = ab('bone_7', (0.18,0,1.46), (0.42,0,1.34), bl_cl)\n"
+            "bl_la = ab('bone_8', (0.42,0,1.34), (0.64,0,1.22), bl_ua)\n"
+            "ab('bone_9', (0.64,0,1.22), (0.76,0,1.16), bl_la)\n"
+            "br_cl = ab('bone_10', (-0.04,0,1.45), (-0.18,0,1.46), b3)\n"
+            "br_ua = ab('bone_11', (-0.18,0,1.46), (-0.42,0,1.34), br_cl)\n"
+            "br_la = ab('bone_12', (-0.42,0,1.34), (-0.64,0,1.22), br_ua)\n"
+            "ab('bone_13', (-0.64,0,1.22), (-0.76,0,1.16), br_la)\n"
+            "bl_th = ab('bone_14', (0.10,0,0.90), (0.10,0,0.48), b0)\n"
+            "bl_ca = ab('bone_15', (0.10,0,0.48), (0.10,0,0.08), bl_th)\n"
+            "ab('bone_16', (0.10,0,0.08), (0.10,-0.12,0.01), bl_ca)\n"
+            "br_th = ab('bone_17', (-0.10,0,0.90), (-0.10,0,0.48), b0)\n"
+            "br_ca = ab('bone_18', (-0.10,0,0.48), (-0.10,0,0.08), br_th)\n"
+            "ab('bone_19', (-0.10,0,0.08), (-0.10,-0.12,0.01), br_ca)\n"
+            "bpy.ops.object.mode_set(mode='OBJECT')\n"
+            "bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0,0,0.89))\n"
+            "m = bpy.context.active_object; m.name = 'AnonMesh'; m.scale = (0.5, 0.25, 1.78)\n"
+            "bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)\n"
+            "vg = m.vertex_groups.new(name='bone_0'); vg.add([v.index for v in m.data.vertices], 1.0, 'REPLACE')\n"
+            "m.parent = arm; mod = m.modifiers.new('Armature', 'ARMATURE'); mod.object = arm\n"
+            f"bpy.ops.export_scene.gltf(filepath=r'{anon_in_glb}', export_format='GLB', export_skins=True)\n"
+            # Part B: Non-humanoid quadruped creature
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            "qd = bpy.data.armatures.new('BeastRig'); q = bpy.data.objects.new('BeastRig', qd)\n"
+            "bpy.context.collection.objects.link(q); bpy.context.view_layer.objects.active = q\n"
+            "bpy.ops.object.mode_set(mode='EDIT')\n"
+            "qr = qd.edit_bones.new('quad_root'); qr.head = (0,0,0.8); qr.tail = (0,-0.5,0.8)\n"
+            "qt = qd.edit_bones.new('tail_01'); qt.head = (0,0.4,0.8); qt.tail = (0,0.9,0.7); qt.parent = qr\n"
+            "qf = qd.edit_bones.new('front_leg_l'); qf.head = (0.25,-0.4,0.7); qf.tail = (0.25,-0.4,0.0); qf.parent = qr\n"
+            "bpy.ops.object.mode_set(mode='OBJECT')\n"
+            "bpy.ops.mesh.primitive_cube_add(size=0.8, location=(0,0,0.75))\n"
+            "qm = bpy.context.active_object; qm.name = 'BeastMesh'\n"
+            "vgq = qm.vertex_groups.new(name='quad_root'); vgq.add([v.index for v in qm.data.vertices], 1.0, 'REPLACE')\n"
+            "qm.parent = q; qmod = qm.modifiers.new('Armature', 'ARMATURE'); qmod.object = q\n"
+            f"bpy.ops.export_scene.gltf(filepath=r'{quad_in_glb}', export_format='GLB', export_skins=True)\n"
+        )
+
+        res_anon = run_cli(
+            "rig-normalize",
+            "--input", str(anon_in_glb),
+            "--output", str(anon_out_glb),
+            "--target-profile", "mpfb_game_engine",
+        )
+        self.assertTrue(res_anon["ok"])
+        self.assertEqual(res_anon["remap"]["mapping_method"], "topology_inferred")
+        self.assertGreaterEqual(res_anon["remap"]["confidence"], 0.85)
+        self.assertEqual(res_anon["remap"]["detected_after"], "mpfb_game_engine")
+        self.assertIn("cape_01", res_anon["remap"]["unmapped_bones"])
+
+        res_quad = run_cli(
+            "rig-normalize",
+            "--input", str(quad_in_glb),
+            "--output", str(quad_out_glb),
+            "--target-profile", "keep",
+        )
+        self.assertTrue(res_quad["ok"])
+        self.assertEqual(res_quad["remap"]["mapping_method"], "keep")
+        self.assertAlmostEqual(res_quad["standardize"]["foot_sole_z_m"], 0.0, delta=0.01)
+        ins_q = run_cli("inspect", "--input", str(quad_out_glb))
+        q_bones = {b["name"] for b in ins_q["armature"]["bones"]}
+        self.assertEqual(q_bones, {"quad_root", "tail_01", "front_leg_l"})
+
+    def test_14_partition_body_and_fit_hide_submeshes_8region_vs_legacy(self) -> None:
+        part_mannequin = TMP_DIR / "mannequin_8part.glb"
+        armor_8part_out = TMP_DIR / "armor_on_8part.glb"
+        armor_legacy_out = TMP_DIR / "armor_on_legacy.glb"
+
+        # 1. Run standalone `partition-body` on standard_humanoid_ref.glb
+        res_p = run_cli(
+            "partition-body",
+            "--input", str(REF_MANNEQUIN_GLB),
+            "--output", str(part_mannequin),
+        )
+        self.assertTrue(res_p["ok"])
+        self.assertTrue(part_mannequin.exists())
+        expected_8 = {
+            "Head", "Body_Torso", "Body_UpperArms", "Body_Forearms",
+            "Body_Hands", "Body_Thighs", "Body_Calves", "Body_Feet",
+        }
+        self.assertEqual(set(res_p["partition"]["submesh_names"]), expected_8)
+        self.assertLess(res_p["partition"]["seam_normals"]["mean_normal_error"], 1e-4)
+        self.assertLess(res_p["partition"]["seam_normals"]["max_normal_error"], 5e-4)
+
+        # 2. Run `fit --slot armor_suit --split-parts` against 8-region semantic mannequin
+        res_8 = run_cli(
+            "fit",
+            "--input", str(SAMPLE_ARMOR_GLB),
+            "--slot", "armor_suit",
+            "--output", str(armor_8part_out),
+            "--mannequin", str(part_mannequin),
+            "--split-parts",
+            "--target-tris", "6000",
+        )
+        self.assertTrue(res_8["ok"])
+        self.assertTrue(res_8["semantic_body_partition"])
+        self.assertNotIn("Head", res_8["hide_submeshes"])
+        self.assertNotIn("Body", res_8["hide_submeshes"])
+        self.assertIn("Body_Torso", res_8["hide_submeshes"])
+
+        sp = res_8["split_parts"]
+        self.assertIn("Body_Torso", sp["chest"]["hide_submeshes"])
+        self.assertNotIn("Head", sp["chest"]["hide_submeshes"])
+        self.assertNotIn("Body_Feet", sp["chest"]["hide_submeshes"])
+
+        # armor_heavy_template.glb has open-hand vambraces (covers Body_Forearms, leaves bare Body_Hands uncovered)
+        self.assertIn("Body_Forearms", sp["gloves"]["hide_submeshes"])
+        self.assertNotIn("Body_Hands", sp["gloves"]["hide_submeshes"])
+        self.assertNotIn("Body_Thighs", sp["gloves"]["hide_submeshes"])
+
+        self.assertIn("Body_Thighs", sp["legs"]["hide_submeshes"])
+        self.assertNotIn("Body_Hands", sp["legs"]["hide_submeshes"])
+
+        self.assertIn("Body_Feet", sp["boots"]["hide_submeshes"])
+        self.assertNotIn("Body_Torso", sp["boots"]["hide_submeshes"])
+
+        # Verify enclosed gauntlets covering Body_Hands hide Body_Hands cleanly via compute_part_hide_submeshes
+        out_hand_cov = run_blender_expr(
+            "import bpy, sys\n"
+            f"sys.path.insert(0, r'{ROOT_DIR / 'blender'}')\n"
+            "import fit_equipment, rig_adapter\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            f"bpy.ops.import_scene.gltf(filepath=r'{part_mannequin}')\n"
+            "arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')\n"
+            "bms = rig_adapter.find_body_meshes(arm, include_head=False)\n"
+            "hands = bpy.data.objects['Body_Hands']\n"
+            "gauntlet = hands.copy(); gauntlet.data = hands.data.copy(); gauntlet.name = 'FullGauntlets'\n"
+            "bpy.context.collection.objects.link(gauntlet)\n"
+            "hides = fit_equipment.compute_part_hide_submeshes(gauntlet, bms, 'gloves', body_h=1.80)\n"
+            "print('GAUNTLET_HIDES:', hides)\n"
+            "assert 'Body_Hands' in hides and 'Body_Torso' not in hides and 'Body_Feet' not in hides\n"
+        )
+        self.assertIn("GAUNTLET_HIDES:", out_hand_cov)
+
+        # Verify helmet_closed on 8-region mannequin hides Head & Hair without hiding Body_* regions
+        helm_out = TMP_DIR / "helmet_on_8part.glb"
+        res_helm = run_cli(
+            "fit",
+            "--input", str(SAMPLES_DIR / "knight_helmet_fitted.glb"),
+            "--slot", "helmet_closed",
+            "--output", str(helm_out),
+            "--mannequin", str(part_mannequin),
+            "--target-tris", "2000",
+        )
+        self.assertTrue(res_helm["ok"])
+        self.assertTrue(res_helm["semantic_body_partition"])
+        self.assertEqual(res_helm["hide_submeshes"], ["Head", "Hair"])
+
+        # 3. Verify legacy monolithic `Body` mannequin preserves exact `["Body"]` hide_submeshes
+        res_leg = run_cli(
+            "fit",
+            "--input", str(SAMPLE_ARMOR_GLB),
+            "--slot", "armor_suit",
+            "--output", str(armor_legacy_out),
+            "--mannequin", str(REF_MANNEQUIN_GLB),
+            "--split-parts",
+            "--target-tris", "6000",
+        )
+        self.assertTrue(res_leg["ok"])
+        self.assertFalse(res_leg["semantic_body_partition"])
+        self.assertEqual(res_leg["hide_submeshes"], ["Body"])
+        for slot_k in ("chest", "gloves", "legs", "boots"):
+            self.assertEqual(res_leg["split_parts"][slot_k]["hide_submeshes"], ["Body"])
 
 
 if __name__ == "__main__":

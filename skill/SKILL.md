@@ -3,18 +3,19 @@ name: blender-equip-fitter
 description: >-
   Use when processing or auditing 3D characters, equipment, armor, hair, animations, or prop assets with local
   Blender 5.3 (C:\Users\12050\Documents\tools\blender-equip-fitter): non-destructive asset inspection, direct
-  likeness-preserving character rigging with wrist-only 5-finger hand swap (direct-rig), layered hair cards &
-  SpringBone rigging (hair-build), cross-rig equipment calibration & armor rigging/splitting, regional
-  feature-preserving sculpt smoothing & 2-island UV prep, Cycles high-to-low cage PBR map baking, multi-preset
-  studio QA rendering, Godot AnimationLibrary sanitization, dynamic skinning & mirror symmetry auditing
-  (rig-audit), and frame-by-frame animation motion-curve auditing (anim-audit).
+  likeness-preserving character rigging with wrist-only 5-finger hand swap (direct-rig), cloud/external skeleton
+  normalization with VRoid/Mixamo/anonymous remapping (rig-normalize), seamless 8-region semantic body
+  partitioning (partition-body), layered hair cards & SpringBone rigging (hair-build), cross-rig equipment
+  calibration & armor rigging/splitting, regional feature-preserving sculpt smoothing & 2-island UV prep, Cycles
+  high-to-low cage PBR map baking, multi-preset studio QA rendering, Godot AnimationLibrary sanitization, dynamic
+  skinning & mirror symmetry auditing (rig-audit), and frame-by-frame animation motion-curve auditing (anim-audit).
 ---
 
 # Blender 5.3 Asset Workstation CLI Reference (`C:\Users\12050\Documents\tools\blender-equip-fitter`)
 
 Local headless Blender 5.3.1 atomic 3D asset CLI with a cross-skeleton `RigAdapter` supporting
 `godot_humanoid` (`SkeletonProfileHumanoid` & Quaternius dotted `.L`/`.R`), `mpfb_game_engine`,
-`cc4_cc5`, `ue_mannequin`, `mixamo`, and `rigify`.
+`cc4_cc5`, `ue_mannequin`, `mixamo`, `vroid` (`J_Bip_*`), and `rigify`.
 
 All CLI subcommands accept `--blender <PATH>` (auto-detects `PATH`, `%LOCALAPPDATA%\Programs\Blender Foundation\Blender 5.3\blender.exe`, and `Program Files`) and return structured JSON on stdout. Every authoring/render subcommand supports `--save-blend <PATH>` for seamless Blender GUI handoff.
 
@@ -57,6 +58,34 @@ python ...\equip_fitter.py direct-rig `
   [--height <METERS>] `
   [--target-tris 52000] `
   [--no-swap-hands] `
+  [--partition-body] `
+  [--save-blend "<OUT.blend>"]
+```
+
+### `rig-normalize` — Cloud/External Skeleton Normalization & Remapping
+Standardize rigged characters and creatures (including `colab-rig` / `SkinTokens` outputs, VRoid `J_Bip_*`, Mixamo, Godot Humanoid, and anonymous humanoid trees) for Godot 4:
+- Aligns facing to Blender `-Y` / glTF `+Z` (for humanoids), grounds feet at `Z=0`, centers X/pelvis Y, and applies optional uniform `--height` scaling cleanly to both armature and meshes.
+- Remaps known skeletons (`vroid`, `mixamo`, `godot_humanoid`, `mpfb_game_engine`, `ue_mannequin`, `cc4_cc5`, `rigify`) 1-to-1 onto `--target-profile mpfb_game_engine|godot_humanoid`, infers anonymous humanoid hierarchies topologically (preserving secondary cape/tail/hair bones), or keeps non-humanoid skeletons intact via `--target-profile keep`.
+- Cleans skin weights (`--max-influences 4`, `--min-weight 1e-4`, normalization, zero-weight recovery), optionally swaps fused hands at the wrists (`--swap-hands`) while keeping torso/limb AI weights untouched, optionally partitions into 8 semantic body submeshes (`--partition-body`), and verifies material/texture/UV counts before vs after export.
+```pwsh
+python ...\equip_fitter.py rig-normalize `
+  --input "<RIGGED_CHARACTER.glb>" `
+  --output "<NORMALIZED_GODOT.glb>" `
+  [--target-profile mpfb_game_engine|godot_humanoid|keep] `
+  [--height <METERS>] `
+  [--facing auto|-y|+y|keep] [--rot-z <DEG>] `
+  [--max-influences 4] [--min-weight 0.0001] `
+  [--swap-hands] [--gender male|female] [--race asian|caucasian|african|balanced] `
+  [--partition-body] `
+  [--save-blend "<OUT.blend>"]
+```
+
+### `partition-body` — Seamless 8-Region Semantic Body Partitioner
+Losslessly split an already-rigged character body by dominant bone weights into 8 shared-armature submeshes (`Head` cut at the neck base / collarbone line, `Body_Torso`, `Body_UpperArms`, `Body_Forearms`, `Body_Hands`, `Body_Thighs`, `Body_Calves`, `Body_Feet`), preserving original materials and UVs while locking continuous Custom Split Normals before cutting (`<1e-4` seam boundary normal error). Works seamlessly with `fit --slot armor_suit --split-parts`, which automatically emits localized per-slot `hide_submeshes` lists on 8-region mannequins while keeping `["Body"]` backward compatibility on legacy monolithic bodies.
+```pwsh
+python ...\equip_fitter.py partition-body `
+  --input "<RIGGED_CHARACTER.glb>" `
+  --output "<PARTITIONED_CHARACTER.glb>" `
   [--save-blend "<OUT.blend>"]
 ```
 

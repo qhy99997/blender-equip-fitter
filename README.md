@@ -23,10 +23,11 @@ C:\Users\12050\Documents\tools\blender-equip-fitter\
 │   └── armor_{light,medium,heavy}_template.glb
 ├── blender\
 │   ├── mesh_utils.py                  # Shared PBR material & glTF GLB export helpers
-│   ├── rig_adapter.py                 # Cross-skeleton RigAdapter (Godot, GameEngine, CC4/CC5, UE, Mixamo, Rigify)
+│   ├── rig_adapter.py                 # Cross-skeleton RigAdapter (Godot, GameEngine, CC4/CC5, UE, Mixamo, VRoid, Rigify)
 │   ├── audit_common.py                # Shared asset loading, Slotted Actions, UV-seam Topology & PNG plotting
 │   ├── inspect_asset.py               # Non-destructive mesh/rig/UV/material/manifold/FK inspector
 │   ├── direct_rig.py                  # Direct likeness-preserving character rigger + wrist 5-finger hand swap
+│   ├── rig_normalize.py               # Skeleton normalization (VRoid/Mixamo/anonymous) & 8-region body partitioner
 │   ├── hair_build.py                  # Layered V-arch Hair Cards, Scalp Cap, 2K Strand Atlas & SpringBone builder
 │   ├── fit_equipment.py               # Cross-rig equipment calibration, armor rigging/splitting & wear-test
 │   ├── smooth_sculpt.py               # Regional feature-preserving voxel sculpt smoother & 2-island UV prep
@@ -36,7 +37,7 @@ C:\Users\12050\Documents\tools\blender-equip-fitter\
 │   ├── rig_audit.py                   # Dynamic skinning, weight island, across-joint, mirror & regression auditor
 │   └── anim_audit.py                  # Frame-by-frame motion-curve auditor (foot slide, loop seam, joint/skin jerk)
 ├── client\
-│   └── equip_fitter.py                # Unified CLI (11 subcommands + params + qa-brief)
+│   └── equip_fitter.py                # Unified CLI (13 subcommands + params + qa-brief)
 ├── tests\
 │   └── test_blender_tools.py          # End-to-end headless Blender 5.3 integration test suite
 └── samples\                           # Verified sample fitted assets and QA sheets
@@ -46,9 +47,10 @@ C:\Users\12050\Documents\tools\blender-equip-fitter\
 
 ## 2. Character & Equipment Assembly Tracks
 
-0. **Direct Playable Character Rigging (`direct-rig`)**:
-   - Rigs high-detail textured AI full-body characters directly onto a 53-bone Godot-compatible (`mpfb_game_engine`) humanoid skeleton while preserving the original face, hair, body proportions, and 2K/4K baked PBR maps.
-   - Protects the entire head/face/bangs region above the neck during UV-preserving body decimation, traces exact limb joints along tight anatomical tubes, swaps fused hands at the wrist crease for clean separated 5-finger hands with matched forearm skin albedo and ORM roughness, and computes hybrid Biharmonic Heat skinning with exact restored 5-finger weights.
+0. **Direct Playable Character Rigging (`direct-rig`), Cloud Rig Normalization (`rig-normalize`) & 8-Region Semantic Body Partitioning (`partition-body`)**:
+   - `direct-rig` rigs high-detail textured full-body characters directly onto a 53-bone Godot-compatible (`mpfb_game_engine`) humanoid skeleton while preserving the original face, hair, body proportions, and 2K/4K baked PBR maps (optional `--partition-body` emits 8 seamless semantic submeshes).
+   - `rig-normalize` standardizes externally or cloud-rigged characters and creatures (`SkinTokens`, VRoid `J_Bip_*`, Mixamo, Godot Humanoid, or anonymous humanoid trees): aligns facing (`-Y`), grounds feet at `Z=0`, applies uniform `--height` scaling to both armature and meshes, remaps bones and vertex groups to `mpfb_game_engine` or `godot_humanoid` (or preserves custom hierarchies via `--target-profile keep` for non-humanoid creatures), cleans skin weights to top-4 normalized, optionally swaps fused hands at the wrists (`--swap-hands`) without disturbing body AI weights, and verifies material/texture/UV integrity.
+   - `partition-body` losslessly splits a rigged character body by dominant bone weights into 8 shared-armature submeshes (`Head` cut at the neck base / collarbone line, `Body_Torso`, `Body_UpperArms`, `Body_Forearms`, `Body_Hands`, `Body_Thighs`, `Body_Calves`, `Body_Feet`), locking continuous Custom Split Normals before splitting (`<1e-4` seam normal error) so `fit --slot armor_suit --split-parts` emits precise localized `hide_submeshes` lists per slot while keeping legacy monolithic `Body` mannequins 100% backward compatible.
 
 1. **Rigid Socket Equipment** (`weapon_1h`, `weapon_2h`, `staff`, `shield`, `helmet_closed`, `helmet_open`, `pauldron_l`, `pauldron_pair`, `back_prop`):
    - Processed by `equip_fitter.py fit` so origin `(0, 0, 0)` sits directly on the exact bone contact point (palm grip center, forearm strap center, head socket, or acromion) with Y-up glTF 2.0 orientation.

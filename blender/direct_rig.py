@@ -1312,6 +1312,7 @@ def run_direct_rig(
     height_m: float | None = None,
     target_tris: int = 45000,
     swap_hands: bool = True,
+    partition_body: bool = False,
     save_blend: Path | None = None,
 ) -> dict[str, Any]:
     t0 = time.time()
@@ -1345,14 +1346,22 @@ def run_direct_rig(
     rig = _build_53bone_armature(joints, finger_bones)
     skin_info = _hybrid_skin_hero(rig, hero_obj, joints, donor_weights)
 
+    export_meshes: list[bpy.types.Object] = [hero_obj]
+    partition_info: dict[str, Any] = {"partitioned": False}
+    if partition_body:
+        import rig_normalize
+
+        export_meshes, partition_info = rig_normalize.partition_body_meshes(rig, [hero_obj])
+
     if save_blend is not None:
         save_blend.parent.mkdir(parents=True, exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=str(save_blend))
 
     output_glb.parent.mkdir(parents=True, exist_ok=True)
-    mesh_utils.export_selected_glb([rig, hero_obj], output_glb)
+    mesh_utils.export_selected_glb([rig, *export_meshes], output_glb)
 
-    final_tris = sum(max(len(p.vertices) - 2, 1) for p in hero_obj.data.polygons)
+    final_verts = sum(len(m.data.vertices) for m in export_meshes)
+    final_tris = sum(max(len(p.vertices) - 2, 1) for m in export_meshes for p in m.data.polygons)
     return {
         "ok": True,
         "input": str(input_path),
@@ -1363,8 +1372,10 @@ def run_direct_rig(
         "decimate": dec_info,
         "hand_swap": hand_swap_info,
         "skinning": skin_info,
+        "partition": partition_info,
+        "submesh_names": [m.name for m in export_meshes],
         "bone_count": len(rig.data.bones),
-        "final_verts": len(hero_obj.data.vertices),
+        "final_verts": final_verts,
         "final_tris": final_tris,
         "blend_path": str(save_blend) if save_blend else None,
         "elapsed_s": round(time.time() - t0, 2),
@@ -1381,6 +1392,7 @@ def main() -> None:
     parser.add_argument("--height", type=float)
     parser.add_argument("--target-tris", type=int, default=45000, help="UV-preserving decimation target (0 disables)")
     parser.add_argument("--no-swap-hands", action="store_true", help="Keep original hands without wrist 5-finger hand swap")
+    parser.add_argument("--partition-body", action="store_true", help="Partition rigged body into 8 seamless semantic submeshes")
     parser.add_argument("--save-blend", help="Optional .blend handoff path")
     args = parser.parse_args(argv)
 
@@ -1392,6 +1404,7 @@ def main() -> None:
         height_m=args.height,
         target_tris=args.target_tris,
         swap_hands=not args.no_swap_hands,
+        partition_body=bool(args.partition_body),
         save_blend=Path(args.save_blend).resolve() if args.save_blend else None,
     )
     print("DIRECT_RIG_RESULT_JSON:" + json.dumps(res))

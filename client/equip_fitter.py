@@ -9,6 +9,8 @@ Subcommands:
   render-qa     Decoupled multi-preset studio QA renderer (character_turnaround, face_closeup, gameplay_48deg, equip_wear_test, object_6view).
   smooth-sculpt Feature-preserving regional sculpt smoother, pedestal base slicer, and seamless 2-island UV prep.
   direct-rig     Preserve-likeness direct character rigger (UV-preserving decimate + seamless wrist 5-finger hand swap + 53-bone auto-rig, zero re-baking).
+  rig-normalize  Normalize cloud/external rigged assets (facing/ground/scale, VRoid/Mixamo/anonymous -> 53-bone/Godot remap, weight hygiene, optional wrist hand swap & 8-region partition).
+  partition-body Losslessly partition a rigged character body into 8 semantic submeshes (Head + 7 Body_* regions) with locked continuous seam normals.
   hair-build     Layered volumetric V-arch Hair Cards, Scalp Under-Cap, 2K Strand Atlas & SpringBone physics rig builder.
   anim-prep     In-Place & pure-FK animation sanitizer exporting Godot AnimationLibrary-ready GLB + report JSON.
   rig-audit     Dynamic skinning, weight island, across-joint leakage, bilateral mirror, stress-pose & regression auditor.
@@ -192,9 +194,46 @@ def cmd_direct_rig(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
         args.extend(["--height", str(cfg["height"])])
     if cfg.get("no_swap_hands"):
         args.append("--no-swap-hands")
+    if cfg.get("partition_body"):
+        args.append("--partition-body")
     if cfg.get("save_blend"):
         args.extend(["--save-blend", str(cfg["save_blend"])])
     return run_blender_script(blender_bin, BLENDER_DIR / "direct_rig.py", args, marker="DIRECT_RIG_RESULT_JSON:")
+
+
+def cmd_rig_normalize(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    args: list[str] = [
+        "--mode", "normalize",
+        "--input", str(cfg["input"]),
+        "--output", str(cfg["output"]),
+        "--target-profile", str(cfg.get("target_profile", "mpfb_game_engine")),
+        f"--facing={cfg.get('facing', 'auto')}",
+        "--rot-z", str(cfg.get("rot_z", 0.0)),
+        "--max-influences", str(cfg.get("max_influences", 4)),
+        "--min-weight", str(cfg.get("min_weight", 1e-4)),
+        "--gender", str(cfg.get("gender", "male")),
+        "--race", str(cfg.get("race", "asian")),
+    ]
+    if cfg.get("height") is not None:
+        args.extend(["--height", str(cfg["height"])])
+    if cfg.get("swap_hands"):
+        args.append("--swap-hands")
+    if cfg.get("partition_body"):
+        args.append("--partition-body")
+    if cfg.get("save_blend"):
+        args.extend(["--save-blend", str(cfg["save_blend"])])
+    return run_blender_script(blender_bin, BLENDER_DIR / "rig_normalize.py", args, marker="RIG_NORMALIZE_RESULT_JSON:")
+
+
+def cmd_partition_body(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    args: list[str] = [
+        "--mode", "partition",
+        "--input", str(cfg["input"]),
+        "--output", str(cfg["output"]),
+    ]
+    if cfg.get("save_blend"):
+        args.extend(["--save-blend", str(cfg["save_blend"])])
+    return run_blender_script(blender_bin, BLENDER_DIR / "rig_normalize.py", args, marker="PARTITION_BODY_RESULT_JSON:")
 
 
 def cmd_hair_build(blender_bin: str, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -378,6 +417,7 @@ def get_params_registry() -> dict[str, Any]:
             "cc4_cc5",
             "ue_mannequin",
             "mixamo",
+            "vroid",
             "rigify",
         ],
         "subcommands": {
@@ -426,7 +466,30 @@ def get_params_registry() -> dict[str, Any]:
                     {"name": "--gender / --race / --height", "default": "male / asian / 1.82 (1.68 female)", "range_or_choices": "gender/race/meters", "when_to_tune": "Target character height and donor 5-finger hand proportions."},
                     {"name": "--target-tris", "default": 45000, "range_or_choices": "int >= 0 (0 disables)", "when_to_tune": "UV/seam-preserving decimation target for real-time game budgets."},
                     {"name": "--no-swap-hands", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Set if source mesh already has clean separated 5 fingers."},
+                    {"name": "--partition-body", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Split rigged body into 8 seamless semantic submeshes (Head + 7 Body_* regions) for localized armor hiding."},
                     {"name": "--save-blend", "default": None, "range_or_choices": "path.blend", "when_to_tune": "Inspect skeleton, wrist bridge, and skin weights in Blender GUI."},
+                ],
+            },
+            "rig-normalize": {
+                "purpose": "Standardize cloud/external rigged characters and creatures for Godot 4: facing/grounding/scaling, VRoid/Mixamo/anonymous -> 53-bone or Godot Humanoid remapping (or keep for monsters), top-4 weight hygiene, optional wrist 5-finger swap preserving AI body weights, and optional 8-region seamless body partitioning.",
+                "params": [
+                    {"name": "--input", "default": None, "range_or_choices": ".glb|.gltf|.fbx|.blend", "when_to_tune": "Cloud-rigged (SkinTokens) or external rigged character/creature asset."},
+                    {"name": "--output", "default": None, "range_or_choices": "path.glb", "when_to_tune": "Normalized Godot-ready rigged GLB output path."},
+                    {"name": "--target-profile", "default": "mpfb_game_engine", "range_or_choices": ["mpfb_game_engine", "godot_humanoid", "keep"], "when_to_tune": "Use mpfb_game_engine for 53-bone armor/animation library parity, godot_humanoid for SkeletonProfileHumanoid, or keep for non-humanoid monsters."},
+                    {"name": "--height", "default": None, "range_or_choices": "float (meters)", "when_to_tune": "Uniformly scale both armature and meshes to target character height while grounding at Z=0."},
+                    {"name": "--facing / --rot-z", "default": "auto / 0.0", "range_or_choices": ["auto", "-y", "+y", "keep"], "when_to_tune": "auto aligns humanoids to Blender -Y (glTF +Z) and preserves orientation when target-profile is keep."},
+                    {"name": "--max-influences / --min-weight", "default": "4 / 1e-4", "range_or_choices": "int / float", "when_to_tune": "Enforce glTF/Godot hardware skinning limit and remove micro-weight noise."},
+                    {"name": "--swap-hands", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Replace fused AI hands at wrists with separated 5-finger hands while keeping torso/limb AI weights intact."},
+                    {"name": "--partition-body", "default": False, "range_or_choices": "bool flag", "when_to_tune": "Losslessly split into 8 semantic submeshes (Head at neck base + 7 Body_* regions) with locked continuous seam normals."},
+                    {"name": "--save-blend", "default": None, "range_or_choices": "path.blend", "when_to_tune": "Inspect remapped armature, weights, and submeshes in Blender GUI."},
+                ],
+            },
+            "partition-body": {
+                "purpose": "Losslessly partition an already-rigged character body into 8 semantic submeshes (Head cut at neck base/collarbone line + Body_Torso, Body_UpperArms, Body_Forearms, Body_Hands, Body_Thighs, Body_Calves, Body_Feet) with locked continuous custom split normals (<1e-4 seam error) and preserved UVs/materials.",
+                "params": [
+                    {"name": "--input", "default": None, "range_or_choices": ".glb|.gltf|.fbx|.blend", "when_to_tune": "Existing rigged character asset to convert to Morphology A 8-region body submeshes."},
+                    {"name": "--output", "default": None, "range_or_choices": "path.glb", "when_to_tune": "Output partitioned rigged GLB sharing one armature and original PBR materials."},
+                    {"name": "--save-blend", "default": None, "range_or_choices": "path.blend", "when_to_tune": "Inspect submesh boundaries and locked custom split normals in Blender GUI."},
                 ],
             },
             "hair-build": {
@@ -656,7 +719,30 @@ def main() -> None:
     p_dr.add_argument("--height", type=float)
     p_dr.add_argument("--target-tris", type=int, default=45000)
     p_dr.add_argument("--no-swap-hands", action="store_true")
+    p_dr.add_argument("--partition-body", action="store_true")
     p_dr.add_argument("--save-blend")
+
+    # rig-normalize
+    p_rn = sub.add_parser("rig-normalize", help="Standardize cloud/external rigged assets (facing/height, VRoid/Mixamo/anonymous remap, weights, optional 5-finger swap & 8-region partition)")
+    p_rn.add_argument("--input", required=True)
+    p_rn.add_argument("--output", required=True)
+    p_rn.add_argument("--target-profile", choices=["mpfb_game_engine", "godot_humanoid", "keep"], default="mpfb_game_engine")
+    p_rn.add_argument("--height", type=float)
+    p_rn.add_argument("--facing", choices=["auto", "-y", "+y", "keep"], default="auto")
+    p_rn.add_argument("--rot-z", type=float, default=0.0)
+    p_rn.add_argument("--max-influences", type=int, default=4)
+    p_rn.add_argument("--min-weight", type=float, default=1e-4)
+    p_rn.add_argument("--swap-hands", action="store_true")
+    p_rn.add_argument("--gender", choices=["male", "female"], default="male")
+    p_rn.add_argument("--race", choices=["asian", "caucasian", "african", "balanced"], default="asian")
+    p_rn.add_argument("--partition-body", action="store_true")
+    p_rn.add_argument("--save-blend")
+
+    # partition-body
+    p_pb = sub.add_parser("partition-body", help="Losslessly partition a rigged character body into 8 seamless semantic submeshes with locked seam normals")
+    p_pb.add_argument("--input", required=True)
+    p_pb.add_argument("--output", required=True)
+    p_pb.add_argument("--save-blend")
 
     # hair-build
     p_hb = sub.add_parser("hair-build", help="Layered V-arch Hair Cards, Scalp Cap, 2K Strand Atlas & SpringBone builder")
@@ -828,6 +914,12 @@ def main() -> None:
         print(json.dumps(res, indent=2))
     elif args.cmd == "direct-rig":
         res = cmd_direct_rig(blender_bin, vars(args))
+        print(json.dumps(res, indent=2))
+    elif args.cmd == "rig-normalize":
+        res = cmd_rig_normalize(blender_bin, vars(args))
+        print(json.dumps(res, indent=2))
+    elif args.cmd == "partition-body":
+        res = cmd_partition_body(blender_bin, vars(args))
         print(json.dumps(res, indent=2))
     elif args.cmd == "hair-build":
         res = cmd_hair_build(blender_bin, vars(args))

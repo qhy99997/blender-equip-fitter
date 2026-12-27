@@ -19,6 +19,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
+from mathutils.kdtree import KDTree
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -835,15 +836,102 @@ def run_wear_test(
     return str(out_png)
 
 
+_SLOT_SEMANTIC_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "armor_suit": rig_adapter.SEMANTIC_BODY_NON_HEAD,
+    "chest": ("Body_Torso", "Body_UpperArms", "Body_Forearms"),
+    "gloves": ("Body_Hands", "Body_Forearms"),
+    "legs": ("Body_Thighs", "Body_Calves"),
+    "boots": ("Body_Feet", "Body_Calves"),
+    "helmet_closed": ("Head", "Hair"),
+    "helmet_open": ("Hair",),
+}
+
+_SLOT_SEMANTIC_PRIMARY: dict[str, tuple[str, ...]] = {
+    "chest": ("Body_Torso",),
+    "gloves": ("Body_Hands",),
+    "legs": ("Body_Thighs",),
+    "boots": ("Body_Feet",),
+}
+
+
+def compute_part_hide_submeshes(
+    equip_obj: bpy.types.Object,
+    body_meshes: list[bpy.types.Object],
+    slot_name: str,
+    body_h: float = 1.80,
+    coverage_threshold: float = 0.25,
+) -> list[str]:
+    """
+    Compute runtime `hide_submeshes` for an armor suit or split armor part.
+    - When target mannequin uses Morphology A 8-region semantic submeshes (`Head`, `Body_Torso`, ...),
+      computes exact per-region geometric proximity + Z-band overlap so only covered body regions are hidden.
+    - When target mannequin uses a legacy monolithic `Body` mesh, returns `[m.name for m in body_meshes]`
+      (preserving `["Body"]` 100% backward compatibility).
+    """
+    mesh_names = [m.name for m in body_meshes]
+    if not rig_adapter.is_semantic_body_partition(mesh_names):
+        return mesh_names
+
+    candidates = set(_SLOT_SEMANTIC_CANDIDATES.get(slot_name, rig_adapter.SEMANTIC_BODY_NON_HEAD))
+    eq_pts = get_meshes_world_coords_np([equip_obj])
+    if len(eq_pts) == 0:
+        return []
+
+    eq_z_min = float(eq_pts[:, 2].min())
+    eq_z_max = float(eq_pts[:, 2].max())
+    kd = KDTree(len(eq_pts))
+    for i, pt in enumerate(eq_pts):
+        kd.insert(Vector((float(pt[0]), float(pt[1]), float(pt[2]))), i)
+    kd.balance()
+
+    shell_dist = max(0.065, 0.055 * float(body_h))
+    by_name = {m.name: m for m in body_meshes}
+    covered: list[str] = []
+
+    for reg_name in rig_adapter.SEMANTIC_BODY_SUBMESHES:
+        if reg_name not in candidates or reg_name not in by_name:
+            continue
+        m = by_name[reg_name]
+        m_pts = get_meshes_world_coords_np([m])
+        if len(m_pts) == 0:
+            continue
+        mz_min = float(m_pts[:, 2].min())
+        mz_max = float(m_pts[:, 2].max())
+        mz_span = max(mz_max - mz_min, 1e-4)
+        z_overlap = max(0.0, min(eq_z_max, mz_max) - max(eq_z_min, mz_min))
+        if z_overlap < 0.12 * mz_span:
+            continue
+
+        # Stride-sample dense submeshes so coverage check stays <10ms
+        step = max(1, len(m_pts) // 800)
+        sample_pts = m_pts[::step]
+        hits = 0
+        for sp in sample_pts:
+            _co, _idx, dist = kd.find(Vector((float(sp[0]), float(sp[1]), float(sp[2]))))
+            if dist <= shell_dist:
+                hits += 1
+        cov_ratio = hits / float(len(sample_pts))
+        if cov_ratio >= coverage_threshold:
+            covered.append(reg_name)
+
+    if not covered:
+        for prim in _SLOT_SEMANTIC_PRIMARY.get(slot_name, ()):
+            if prim in by_name:
+                covered.append(prim)
+    return covered
+
+
 def split_and_export_armor_parts(
     arm_obj: bpy.types.Object,
     armor_obj: bpy.types.Object,
     out_glb: Path,
+    body_meshes: list[bpy.types.Object] | None = None,
+    body_h: float = 1.80,
 ) -> dict[str, dict[str, Any]]:
     """
     Split a rigged full-body armor_suit mesh cleanly along anatomical bone-group boundaries into
     4 independent mix-and-match slots (`chest`, `gloves`, `legs`, `boots`) using `rig_adapter`
-    (works across Godot/Quaternius, MPFB2, UE Mannequin, CC4/CC5, Mixamo, and Rigify rigs!).
+    (works across Godot/Quaternius, MPFB2, UE Mannequin, CC4/CC5, Mixamo, VRoid, and Rigify rigs!).
     """
     vg_slot: dict[int, str] = {}
     for vg in armor_obj.vertex_groups:
@@ -863,6 +951,7 @@ def split_and_export_armor_parts(
         best = max(totals.items(), key=lambda kv: kv[1])
         poly_slots.append(best[0] if best[1] > 1e-4 else "chest")
 
+    ref_body_meshes = list(body_meshes) if body_meshes else []
     parts_meta: dict[str, dict[str, Any]] = {}
     for slot_name in ("chest", "gloves", "legs", "boots"):
         keep_indices = {i for i, s in enumerate(poly_slots) if s == slot_name}
@@ -886,12 +975,18 @@ def split_and_export_armor_parts(
         bpy.ops.object.mode_set(mode="OBJECT")
 
         part_tris = sum(max(len(p.vertices) - 2, 1) for p in part.data.polygons)
+        part_hide = (
+            compute_part_hide_submeshes(part, ref_body_meshes, slot_name, body_h=body_h)
+            if ref_body_meshes
+            else ["Body"]
+        )
         part_glb = out_glb.with_name(f"{out_glb.stem}_{slot_name}.glb")
         export_selected_glb([arm_obj, part], part_glb, export_skins=True)
         parts_meta[slot_name] = {
             "glb": str(part_glb),
             "tris": part_tris,
             "size_kb": round(part_glb.stat().st_size / 1024.0, 1),
+            "hide_submeshes": part_hide,
         }
         bpy.data.objects.remove(part, do_unlink=True)
     return parts_meta
@@ -1235,7 +1330,12 @@ def fit_and_rig_armor_suit(
 
     export_selected_glb([arm_obj, armor_obj], out_glb, export_skins=True)
 
-    split_meta = split_and_export_armor_parts(arm_obj, armor_obj, out_glb) if split_parts else {}
+    armor_hide = compute_part_hide_submeshes(armor_obj, body_meshes, "armor_suit", body_h=body_h)
+    split_meta = (
+        split_and_export_armor_parts(arm_obj, armor_obj, out_glb, body_meshes=body_meshes, body_h=body_h)
+        if split_parts
+        else {}
+    )
 
     coords_out = get_mesh_coords_np(armor_obj)
     ext_b = coords_out.max(axis=0) - coords_out.min(axis=0)
@@ -1248,9 +1348,10 @@ def fit_and_rig_armor_suit(
         "rig_profile": landmarks["rig_profile"],
         "mannequin_height_m": body_h,
         "body_meshes_used": [m.name for m in body_meshes],
+        "semantic_body_partition": rig_adapter.is_semantic_body_partition([m.name for m in body_meshes]),
         "bone": "SKELETON_SKINNED",
         "bones_bound": len(armor_obj.vertex_groups),
-        "hide_submeshes": [m.name for m in body_meshes],
+        "hide_submeshes": armor_hide,
         "scale_applied": round(scale_factor, 4),
         "raw_tris": raw_tris,
         "final_tris": final_tris_exported,
@@ -1437,6 +1538,29 @@ def main() -> None:
     export_selected_glb(objs, out_glb)
     meta["fitted_glb"] = str(out_glb)
     meta["size_kb"] = round(out_glb.stat().st_size / 1024.0, 1)
+
+    # Resolve helmet hide_submeshes against target mannequin submeshes when provided
+    if args.slot in ("helmet_closed", "helmet_open") and args.mannequin:
+        mp = Path(args.mannequin)
+        if mp.exists():
+            clear_scene()
+            bpy.ops.import_scene.gltf(filepath=str(mp))
+            shapes = rig_adapter.get_bone_custom_shapes()
+            m_names = [o.name for o in bpy.data.objects if rig_adapter.is_scene_mesh(o, shapes)]
+            is_sem = rig_adapter.is_semantic_body_partition(m_names)
+            meta["semantic_body_partition"] = is_sem
+            if args.slot == "helmet_closed":
+                head_meshes = [n for n in m_names if n == "Head" or n.lower().endswith("_head")]
+                hair_meshes = [n for n in m_names if n == "Hair" or "hair" in n.lower()]
+                hides = list(dict.fromkeys((head_meshes or ["Head"]) + (hair_meshes or ["Hair"])))
+                meta["hide_submeshes"] = hides
+            elif args.slot == "helmet_open":
+                hair_meshes = [n for n in m_names if n == "Hair" or "hair" in n.lower()]
+                meta["hide_submeshes"] = list(dict.fromkeys(hair_meshes or ["Hair"]))
+            # Reload fitted objects cleanly if save_blend is requested without wear_test
+            if save_blend_p is not None and not args.wear_test:
+                clear_scene()
+                objs = import_equipment_meshes(out_glb, join_meshes=False)
 
     if save_blend_p is not None and not args.wear_test:
         save_blend_p.parent.mkdir(parents=True, exist_ok=True)
